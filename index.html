@@ -573,7 +573,7 @@ body.dots-off #map .leaflet-control-zoom{opacity:0;transition:none}
     <div class="ag-foot">One sign-in covers LoanID, GreyHub and the PBS8 database.</div>
   </div>
 </div>
-<div id="verBadge">v63</div>
+<div id="verBadge">v64</div>
 <div id="landing">
   <div id="landingMap"></div>
   <div class="lp-scrim"></div>
@@ -846,9 +846,9 @@ function dqLevel(v){var x=String(v||"").trim();
   return 0;}
 // Yardi "Property Special Status" is a comma list. Loan flags among them:
 const YARDI_FLAGS=[{re:/notice of acceleration/i,s:95,label:'Notice of acceleration on the loan'},
-  {re:/loan in arrears/i,s:90,label:'CMBS loan in arrears'},{re:/watch ?list/i,s:65,label:'CMBS loan on the watch list'}];
+  {re:/\barrears\b/i,s:90,label:'Loan in arrears (Yardi)'},{re:/watch ?list/i,s:65,label:'CMBS loan on the watch list'}];
 function yardiStatus(y){return String((y&&y.property_special_status)||'').split(',').map(x=>x.trim()).filter(Boolean);}
-function yardiCritical(y){return yardiStatus(y).some(x=>/notice of acceleration|loan in arrears/i.test(x));}
+function yardiCritical(y){return yardiStatus(y).some(x=>/notice of acceleration|\barrears\b/i.test(x));}
 function yardiRows(p){return p._yardiAll||(p._yardi?[p._yardi]:[]);}
 // Distress filings fade with age (Mason, v48): full weight within 6 months,
 // 60% within a year, 25% within 2 years, nothing after (shown as history).
@@ -1111,6 +1111,9 @@ async function loadData(){
     dataFetch('data_rod_lots.json').then(r=>r.json()).catch(()=>null),   // optional: DC Recorder of Deeds lots (rod/ pipeline)
   ]);
   if(!Array.isArray(yardiArr))yardiArr=[];
+  // Buildings that don't exist yet (Yardi Prospective / Planned / Under
+  // Construction) are left out: no loan or sale to act on (Mason 2026-11-30).
+  yardiArr=yardiArr.filter(y=>!/\b(prospective|planned|under construction)\b/i.test(String(y.property_special_status||'')));
   // one record per multifamily lot: its foreclosure-type filings, chain of title and AI summary
   rodArr=rodArr&&Array.isArray(rodArr.lots)?rodArr.lots:[];
   // recorder names reach cards and score lines as HTML too
@@ -1134,7 +1137,10 @@ async function loadData(){
   _fixUnits(props,['total_units','existing_units','units','number_of_units','residential_units']);
   _fixUnits(trepps,['number_of_units','units']);
   // Trepp is one row per LOAN. Collapse to one row per PROPERTY on
-  // trepp_real_id, keeping the loan that matters and parking the rest.
+  // trepp_real_id, keeping the property's largest live loan (its maturity,
+  // lender and balance drive the score) and parking the rest.
+  // Nursing homes / assisted living file as Multifamily in Trepp: left out.
+  trepps=(trepps||[]).filter(t=>!/nursing|\bicf\b|assisted|skilled|memory care|\bhospital\b|health ?care/i.test(String(t.trepp_subtype||'')));
   (function(){
     const bal=v=>{const n=parseFloat(String(v==null?'':v).replace(/,/g,''));return isNaN(n)?null:n;};
     const dt=v=>String(v||'').slice(0,10);
@@ -1142,18 +1148,37 @@ async function loadData(){
     (trepps||[]).forEach(t=>{const k=String(t.trepp_real_id||('_row'+t.id));(groups[k]=groups[k]||[]).push(t);});
     const out=[];
     Object.keys(groups).forEach(k=>{
-      const g=groups[k];
+      const g0=groups[k].slice();   // input order, for the old rule's pick below
+      // the same loan stored twice ("534349676.0" and 534349676): keep its newest copy
+      const tid=v=>{const x=String(v==null?'':v).trim();return x==='-'?'':x.replace(/\.0+$/,'');};
+      const newest=new Map();groups[k].forEach(t=>{const i=tid(t.trustee_loan_id);if(i&&(!newest.has(i)||(+t.id||0)>(+newest.get(i).id||0)))newest.set(i,t);});
+      const g=groups[k].filter(t=>{const i=tid(t.trustee_loan_id);return !i||newest.get(i)===t;});
+      // a loan is superseded (refinanced) once a later loan of at least 70% of its
+      // balance was taken out within 18 months before its maturity, or after it:
+      // it ranks after the live ones. Tranches of one facility don't qualify.
+      const ms=v=>{const x=Date.parse(dt(v));return isNaN(x)?null:x;};
+      const sup=new Set(g.filter(t=>{const b=bal(t.current_balance)||0,o=ms(t.origination_date),m=ms(t.maturity_date);
+        return b>0&&o!==null&&m!==null&&g.some(u=>{const uo=ms(u.origination_date);return u!==t&&uo!==null&&uo>o&&uo>=m-548*864e5&&(bal(u.current_balance)||0)>=0.7*b;});}));
       if(g.length>1){
         g.sort((a,b)=>{
+          const sa=sup.has(a)?1:0,sb=sup.has(b)?1:0;if(sa!==sb)return sa-sb;
           const la=(bal(a.current_balance)||0)>0?1:0,lb=(bal(b.current_balance)||0)>0?1:0;
           if(la!==lb)return lb-la;
+          const ba=bal(a.current_balance)||0,bb=bal(b.current_balance)||0;
+          if(ba!==bb)return bb-ba;                       // largest live loan (Mason 2026-11-30)
           const oa=dt(a.origination_date),ob=dt(b.origination_date);
           if(oa!==ob)return ob>oa?1:-1;
           const ma=dt(a.maturity_date),mb=dt(b.maturity_date);
           return mb>ma?1:-1;
         });
         g[0]._loanHistory=g.slice(1);
+        // the property's id stays the loan the old newest-first rule picked, so
+        // links and notes made before 2026-11-30 still find it
+        const old=g0.sort((a,b)=>{const la=(bal(a.current_balance)||0)>0?1:0,lb=(bal(b.current_balance)||0)>0?1:0;if(la!==lb)return lb-la;
+          const oa=dt(a.origination_date),ob=dt(b.origination_date);if(oa!==ob)return ob>oa?1:-1;const ma=dt(a.maturity_date),mb=dt(b.maturity_date);return mb>ma?1:-1;})[0];
+        if(old!==g[0])g[0]._propId=old.id;
       }
+      if(g.length===1&&g0.length>1){const old=g0.slice().sort((a,b)=>(+b.id||0)-(+a.id||0))[0];if(old!==g[0])g[0]._propId=old.id;}
       g[0]._loanCount=g.length;
       out.push(g[0]);
     });
@@ -1246,15 +1271,16 @@ async function loadData(){
     const open=(props||[]).filter(p=>!treppFor.has(p)&&!isNaN(parseFloat(p.latitude))&&!isNaN(parseFloat(p.longitude))&&(p.mortgage_maturity_date||p.mortgage2_maturity_date));
     (trepps||[]).forEach(t=>{
       if(usedTreppIds.has(t.id))return;
-      const tl=parseFloat(t.latitude),tg=parseFloat(t.longitude),mat=d10(t.maturity_date).slice(0,7),orig=Date.parse(d10(t.origination_date));
-      if(isNaN(tl)||isNaN(tg)||mat.length<7||isNaN(orig))return;
+      const tl=parseFloat(t.latitude),tg=parseFloat(t.longitude);
+      const loans=[t,...(t._loanHistory||[])].map(l=>({mat:d10(l.maturity_date).slice(0,7),orig:Date.parse(d10(l.origination_date))})).filter(l=>l.mat.length===7&&!isNaN(l.orig));
+      if(isNaN(tl)||isNaN(tg)||!loans.length)return;
       let best=null,bestDist=300;
       open.forEach(p=>{
         if(treppFor.has(p))return;
         const dist=haversineMeters(tl,tg,parseFloat(p.latitude),parseFloat(p.longitude));
         if(dist>bestDist)return;
         const same=[['mortgage_recorded_date','mortgage_maturity_date'],['mortgage2_recorded_date','mortgage2_maturity_date']].some(([r,m])=>{
-          const rd=Date.parse(d10(p[r]));return d10(p[m]).slice(0,7)===mat&&!isNaN(rd)&&Math.abs(rd-orig)<=60*DAY;});
+          const rd=Date.parse(d10(p[r]));return !isNaN(rd)&&loans.some(l=>d10(p[m]).slice(0,7)===l.mat&&Math.abs(rd-l.orig)<=60*DAY);});
         if(same){best=p;bestDist=dist;}
       });
       if(best){treppFor.set(best,{t,how:`loan dates (${Math.round(bestDist)} m away)`});usedTreppIds.add(t.id);}
@@ -1278,7 +1304,7 @@ async function loadData(){
   });
   const treppOnly=(trepps||[]).filter(t=>!usedTreppIds.has(t.id));
   treppOnly.forEach(t=>{
-    const pseudo={id:`trepp_${t.id}`,asr_land_value:t.asr_land_value,asr_improvement_value:t.asr_improvement_value,asr_total_value:t.asr_total_value,asr_year:t.asr_year,asr_city:t.asr_city,address_line_1:t.address||t.property_name,address_city:t.city,address_state:t.state,address_full:[t.address||t.property_name,t.city,t.state].filter(Boolean).join(', '),property_type:t.normalized_property_type||t.property_type,property_subtype:t.trepp_subtype,year_built:t.year_built,total_units:t.number_of_units,latitude:t.latitude?parseFloat(t.latitude):null,longitude:t.longitude?parseFloat(t.longitude):null,_trepp:t,_hasCostar:false,_costar:null,_source:'trepp',_matchMethod:null};
+    const pseudo={id:`trepp_${t._propId||t.id}`,asr_land_value:t.asr_land_value,asr_improvement_value:t.asr_improvement_value,asr_total_value:t.asr_total_value,asr_year:t.asr_year,asr_city:t.asr_city,address_line_1:t.address||t.property_name,address_city:t.city,address_state:t.state,address_full:[t.address||t.property_name,t.city,t.state].filter(Boolean).join(', '),property_type:t.normalized_property_type||t.property_type,property_subtype:t.trepp_subtype,year_built:t.year_built,total_units:t.number_of_units,latitude:t.latitude?parseFloat(t.latitude):null,longitude:t.longitude?parseFloat(t.longitude):null,_trepp:t,_hasCostar:false,_costar:null,_source:'trepp',_matchMethod:null};
     // Same CoStar lookup the Reonomy path uses (Trepp's parcel number too)
     const {c:cM,how:cMeth}=findCostar(pseudo.address_line_1,t.assessor_parcel_num,pseudo.latitude,pseudo.longitude);
     if(cM){
@@ -1300,6 +1326,36 @@ async function loadData(){
     const {score,tier,details,cats}=scoreProperty(pseudo);
     allData.push(decorateSF({...pseudo,_score:score,_tier:tier,_details:details,_cats:cats}));
   });
+  // Second pass for Trepp-only properties still without a CoStar sale: a sale
+  // with the same unit count within 250 m (exact, or within 0.5% when the names
+  // share a word), 50+ units only, never one another property already shows.
+  // Newest loan first, so a live loan wins over an old paid-off record.
+  {
+    const NAME_STOP=new Set(['apartments','apartment','homes','house','residences','residence','tower','towers','the','multi','property','sale','portfolio','phase','street','avenue','road','drive','place','court','lane']);
+    const nameToks=t=>String(t||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>=4&&!NAME_STOP.has(w)&&!/^\d+$/.test(w));
+    const takenC=new Set(allData.map(p=>p._costar).filter(Boolean));
+    allData.filter(p=>p._source==='trepp'&&!p._costar&&p._trepp)
+      .sort((a,b)=>String(b._trepp.origination_date||'').localeCompare(String(a._trepp.origination_date||'')))
+      .forEach(p=>{
+        const lat=parseFloat(p.latitude),lng=parseFloat(p.longitude),units=parseFloat(p.total_units);
+        if(isNaN(lat)||isNaN(lng)||!(units>=50))return;
+        const mine=new Set(nameToks([p._trepp.property_name,p._trepp.loan_name].join(' ')));
+        let best=null,bestDist=250;const bLat=Math.round(lat*1000),bLng=Math.round(lng*1000);
+        for(let dl=-3;dl<=3;dl++)for(let dg=-3;dg<=3;dg++)for(const c of costarByCoord[`${bLat+dl}_${bLng+dg}`]||[]){
+          if(takenC.has(c))continue;
+          const cu=parseFloat(c.number_of_units);if(!(cu===units||(Math.abs(cu-units)<=Math.max(1,0.005*units)&&nameToks(c.property_name).some(w=>mine.has(w)))))continue;
+          const dist=haversineMeters(lat,lng,c._lat,c._lng);
+          if(dist<bestDist||(dist===bestDist&&best&&saleMs(c)>saleMs(best))){bestDist=dist;best=c;}
+        }
+        if(!best)return;
+        const c=best;takenC.add(c);costarMatchCount++;
+        Object.assign(p,{sale_amount:c.sale_price||null,sale_recorded_date:c.sale_date||null,sales_price_per_sf:c.price_per_sf||null,price_per_unit:c.price_per_unit||null,
+          vacancy:c.vacancy||p.vacancy,actual_cap_rate:c.actual_cap_rate||null,building_class:c.building_class,submarket_name:c.submarket_name,
+          buyer_true_company:c.buyer_true_company,seller_true_company:c.seller_true_company,_hasCostar:true,_costar:c,_matchMethod:`units + coord(${Math.round(bestDist)}m)`});
+        if(!p.year_built&&c.year_built)p.year_built=c.year_built;
+        delete p._bname;delete p._sx;const r=scoreProperty(p);p._score=r.score;p._tier=r.tier;p._details=r.details;p._cats=r.cats;
+      });
+  }
   // CoStar sales no property picked up become properties of their own, one per
   // building (newest sale). Skipped when it's an older sale of a property
   // already shown: same parcel or address, or within 20 m of one whose shown
@@ -1353,7 +1409,8 @@ async function loadData(){
   // Rows left over become "Yardi only" properties.
   let yardiMatchCount=0,yardiOnlyCount=0;
   {
-    const YW={street:'st',avenue:'ave',place:'pl',terrace:'ter',road:'rd',drive:'dr',court:'ct',lane:'ln',boulevard:'blvd',circle:'cir',parkway:'pkwy',square:'sq',highway:'hwy',northwest:'nw',northeast:'ne',southwest:'sw',southeast:'se',north:'n',south:'s',east:'e',west:'w',douglass:'douglas',eye:'i'};
+    const YW={street:'st',avenue:'ave',place:'pl',terrace:'ter',road:'rd',drive:'dr',court:'ct',lane:'ln',boulevard:'blvd',circle:'cir',parkway:'pkwy',square:'sq',highway:'hwy',northwest:'nw',northeast:'ne',southwest:'sw',southeast:'se',north:'n',south:'s',east:'e',west:'w',douglass:'douglas',eye:'i',
+      first:'1st',second:'2nd',third:'3rd',fourth:'4th',fifth:'5th',sixth:'6th',seventh:'7th',eighth:'8th',ninth:'9th',tenth:'10th',eleventh:'11th',twelfth:'12th',governors:'governor'};
     const yAddr=a=>{
       let x=String(a||'').toLowerCase().replace(/\s*(#|\b(unit|apt|ste|suite)\b).*$/,'').replace(/\s+1\/2\b/,'').replace(/[.,]/g,' ')
         .replace(/\b[a-z]+\b/g,w=>YW[w]||w).replace(/\s+/g,' ').trim();
@@ -1382,11 +1439,11 @@ async function loadData(){
     const unitsAgree=(yu,p)=>!!yu&&(counts(p).some(u=>near(yu,u))||(siblings(p).length>0&&Math.abs(groupUnits(p)-yu)<=Math.max(3,0.15*yu)));
     const plausible=(yu,p)=>{if(!yu)return true;const cap=Math.max(0,...counts(p),groupUnits(p));return !cap||yu<=1.6*cap;};
     const nameWords=p=>new Set([bldgName(p),p._trepp&&p._trepp.property_name,p._costar&&p._costar.property_name,p.reported_owner_name].flatMap(toks));
-    const byAddr=new Map(),byAddrNQ=new Map(),byName=new Map(),grid={},G=500;   // grid cells ~0.002 deg (170-220 m)
+    const byAddr=new Map(),byAddrNQ=new Map(),byName=new Map(),byNameC=new Map(),grid={},G=500;   // grid cells ~0.002 deg (170-220 m)
     const put=(m,k,p)=>{if(!k)return;let x=m.get(k);if(!x)m.set(k,x=new Set());x.add(p);};
     allData.forEach(p=>{
       [p.address_line_1,p._trepp&&p._trepp.address,p._costar&&p._costar.property_address].forEach(a=>addrVariantsLD(a||'').forEach(v=>{const k=yAddr(v);put(byAddr,k,p);put(byAddrNQ,noQuad(k),p);}));
-      [p._trepp&&p._trepp.property_name,p._costar&&p._costar.property_name].forEach(n=>{const k=yName(n);if(k.length>=4&&!/^\d/.test(k))put(byName,k,p);});
+      [p._trepp&&p._trepp.property_name,p._costar&&p._costar.property_name].forEach(n=>{const k=yName(n);if(k.length>=4&&!/^\d/.test(k)){put(byName,k,p);put(byNameC,k.replace(/ /g,''),p);}});
       const q=pinOf(p);if(q){const k=Math.floor(q[0]*G)+'_'+Math.floor(q[1]*G);(grid[k]=grid[k]||[]).push([p,q[0],q[1]]);}
     });
     const pairs=[],cands=new Map();
@@ -1397,17 +1454,25 @@ async function loadData(){
       const add=(p,tier,how,d)=>{if(seen.has(p))return;seen.add(p);const m={y,p,tier,how,agree:unitsAgree(yu,p)?0:1,d:d==null?1e9:d};pairs.push(m);mine.push(m);};
       const yCity=String(y.city||'').toLowerCase().trim();
       const sameCity=p=>{const c=String(p.address_city||(p._trepp&&p._trepp.city)||(p._costar&&p._costar.portfolio_city)||'').toLowerCase().trim();return !yCity||!c||c===yCity;};
+      // Maryland mailing cities differ from the town ("Largo" vs "Upper Marlboro"):
+      // a different city still counts when the ZIP matches or the pins are close,
+      // and the unit counts agree.
+      const yZip=String(y.zip||'').slice(0,5);
+      const zipOf=p=>String(p.address_postal_code||(p._trepp&&p._trepp.zip)||(p._costar&&p._costar.portfolio_zip)||'').slice(0,5);
+      const cityOk=(p,d)=>sameCity(p)||(((d!==null&&d<=800)||(yZip.length===5&&zipOf(p)===yZip))&&unitsAgree(yu,p));
       addrVariantsLD(y.address||'').forEach(v=>{const k=yAddr(v);
-        const x=byAddr.get(k);if(x)x.forEach(p=>{const d=dist(p);if(sameCity(p)&&(d===null||d<=2000||unitsAgree(yu,p)))add(p,1,'address',d);});
-        if(!/ (nw|ne|sw|se)$/.test(k)){const z=byAddrNQ.get(k);if(z)z.forEach(p=>{const d=dist(p);if(d!==null&&d<=300&&sameCity(p))add(p,1,'address',d);});}});
+        const x=byAddr.get(k);if(x)x.forEach(p=>{const d=dist(p);if(cityOk(p,d)&&(d===null||d<=2000||unitsAgree(yu,p)))add(p,1,'address',d);});
+        if(!/ (nw|ne|sw|se)$/.test(k)){const z=byAddrNQ.get(k);if(z)z.forEach(p=>{const d=dist(p);if(d!==null&&d<=300&&cityOk(p,d))add(p,1,'address',d);});}});
       const nk=yName(y.property_name);
-      if(nk.length>=4&&!/^\d/.test(nk)){const x=byName.get(nk);if(x)x.forEach(p=>{const d=dist(p);if(((d!==null&&d<=400)||(d===null&&unitsAgree(yu,p)))&&plausible(yu,p))add(p,2,'name',d);});}
+      if(nk.length>=4&&!/^\d/.test(nk)){const x=new Set([...(byName.get(nk)||[]),...(byNameC.get(nk.replace(/ /g,''))||[])]);x.forEach(p=>{const d=dist(p);if(((d!==null&&d<=400)||(d===null&&unitsAgree(yu,p)))&&plausible(yu,p))add(p,2,'name',d);});}
       if(yq){const ga=Math.floor(yq[0]*G),gb=Math.floor(yq[1]*G);
-        for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const q of grid[(ga+i)+'_'+(gb+j)]||[]){
+        for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++)for(const q of grid[(ga+i)+'_'+(gb+j)]||[]){
           const p=q[0];if(seen.has(p))continue;const d=haversineMeters(yq[0],yq[1],q[1],q[2]);
           if(!plausible(yu,p)){if(d<=15)add(p,3,'map pin',d);continue;}
           if(d<=30)add(p,3,'map pin',d);
-          else if(d<=120&&unitsAgree(yu,p)&&((yu||0)>=150||[...nameWords(p)].some(w=>yWords.has(w))))add(p,4,'map pin',d);}}
+          else if(d<=120&&unitsAgree(yu,p)&&((yu||0)>=150||[...nameWords(p)].some(w=>yWords.has(w))))add(p,4,'map pin',d);
+          // same unit count up to 250 m (exact, or within 0.5% with a shared name word): one property, two names / pins
+          else if(d<=250&&(yu||0)>=50&&counts(p).some(u=>u===yu||(Math.abs(u-yu)<=Math.max(1,0.005*yu)&&[...nameWords(p)].some(w=>yWords.has(w)))))add(p,4,'map pin',d);}}
       cands.set(y,mine);
     });
     // address and name: units agreement first, then distance. Pins: nearest first.
@@ -1421,10 +1486,10 @@ async function loadData(){
       if(usedY.has(y))return;
       const yu=num(y.units)||0;
       let best=(cands.get(y)||[]).filter(m=>(m.tier===1||m.tier===3)&&owner.has(m.p)).sort((a,b)=>a.tier-b.tier||a.d-b.d)[0];
-      if(!best){const yq=pinOf(y),nw=toks(yardiName(y.property_name));
+      if(!best){const yq=pinOf(y),place=new Set(toks([y.city,y.submarket].join(' '))),nw=toks(yardiName(y.property_name)).filter(w=>!place.has(w));
         if(yq&&nw.length)owner.forEach((l,p)=>{if(best)return;const q=pinOf(p),t=p._trepp;if(!q||!t)return;
           const lw=new Set(toks(t.property_name).concat(toks(t.loan_name)));const d=haversineMeters(yq[0],yq[1],q[0],q[1]);
-          if(d<=300&&nw.some(w=>w.length>=5&&lw.has(w)))best={y,p,tier:5,how:'loan name',d};});}
+          if(d<=300&&nw.some(w=>w.length>=5&&lw.has(w)&&!toks(p.address_city||'').includes(w)))best={y,p,tier:5,how:'loan name',d};});}
       if(!best||!owner.has(best.p))return;
       const list=owner.get(best.p),tot=list.reduce((t,m)=>t+(num(m.y.units)||0),0)+yu,cap=Math.max(0,...counts(best.p),groupUnits(best.p));
       if(cap&&tot<=1.25*cap){list.push(best);usedY.add(y);}
@@ -1433,6 +1498,7 @@ async function loadData(){
     owner.forEach((list,p)=>{
       const y=list[0].y;
       p._yardi=y;p._yardiAll=list.map(m=>m.y);yardiMatchCount+=list.length;
+      if(!pinOf(p)){const q=list.map(m=>pinOf(m.y)).find(Boolean);if(q){p.latitude=q[0];p.longitude=q[1];p._pinFrom='Yardi';}}
       p._yardiMatch=list[0].how+(list[0].d<1e9?`, ${Math.round(list[0].d)} m away`:'')+(list.length>1?` (+${list.length-1} more Yardi propert${list.length>2?'ies':'y'} here)`:'');
       // Units. When this parcel holds well under Yardi's count and nearby
       // same-owner parcels (nearest first) make up the rest, it is a complex:
@@ -1681,7 +1747,7 @@ function searchIndex(p){
   const nm=bldgName(p);if(nm)fields.push(['','building name',nm]);
   add('',p);
   add('Trepp',p._trepp);
-  (p._trepp&&p._trepp._loanHistory||[]).forEach(l=>add('Trepp (older loan)',l));
+  (p._trepp&&p._trepp._loanHistory||[]).forEach(l=>add('Trepp (other loan)',l));
   add('CoStar',p._costar);
   yardiRows(p).forEach(yy=>add('Yardi',yy));
   (p._rod||[]).forEach(f=>add('Recorder',{filing:f.type,'substitute trustee':(f.trustees||[]).join('; '),lender:(f.lenders||[]).join('; '),borrower:(f.borrowers||[]).join('; '),parties:(f.grantors||[]).concat(f.grantees||[]).join('; ')}));
@@ -1717,7 +1783,7 @@ function buildChips(p){
   if(t){if((t.spec_serv_status||'').toLowerCase()==='yes')chips.push({cls:'trepp-distress',label:'Special Servicer'});if((t.reo_date||'')!=='-'&&t.reo_date&&(filingAge(t.reo_date)===null||withinYears(t.reo_date,3)))chips.push({cls:'trepp-distress',label:'REO'});if(dqLevel(t.delinquency_status))chips.push({cls:'trepp-distress',label:`${t.delinquency_status}`});if((t.watchlist_status||'').toLowerCase()==='yes')chips.push({cls:'trepp-distress',label:'Watchlist'});const dscr=parseFloat(t.dscr_noi);if(!isNaN(dscr)&&dscr>0&&dscr<1.25)chips.push({cls:'trepp-distress',label:`DSCR ${dscr.toFixed(2)}`});}
   {const yr=yardiRows(p),st=yr.map(y=>String(y.property_special_status||'')).join(', '),has=l=>chips.some(c=>c.label===l);
    if(/notice of acceleration/i.test(st))chips.push({cls:'trepp-distress',label:'Loan Accelerated'});
-   if(/loan in arrears/i.test(st))chips.push({cls:'trepp-distress',label:'Loan in Arrears'});
+   if(/\barrears\b/i.test(st))chips.push({cls:'trepp-distress',label:'Loan in Arrears'});
    if(/watch ?list/i.test(st)&&!has('Watchlist'))chips.push({cls:'trepp-distress',label:'Watchlist'});}
   if((p.preforeclosure_active_flag===true||p.preforeclosure_active_flag==='true'||p.preforeclosure_active_flag==='True')&&(filingAge(p.preforeclosure_recording_date)===null||withinYears(p.preforeclosure_recording_date,3)))chips.push({cls:'distress',label:'Preforeclosure'});
   {const r3=(p._rod||[]).filter(f=>withinYears(f.recorded,3)&&!ROD_RESOLVED[f.lotStatus]),has=c=>r3.some(f=>c.includes(f.code));
@@ -2339,7 +2405,7 @@ var NULLS={"-":1,"nan":1,"None":1,"":1,"N/A":1,"n/a":1};
 
 var COSTAR_SQL_COLS=['property_name','property_address','sale_price','sale_date','number_of_units','price_per_unit','building_sf','price_per_sf','affordable_type','vacancy','year_built','pro_forma_cap_rate','actual_cap_rate','building_class','buyer_true_company','seller_true_company','listing_broker_company','transaction_notes','age','asking_price','assessed_year','building_condition','building_materials','buyer_true_address','buyer_true_city','buyer_true_contact_name','buyer_true_phone','buyer_true_post_direction','buyer_true_pre_direction','buyer_true_state','buyer_true_street_name','buyer_true_street_number','buyer_true_zip_code','buyer_recorded_address','buyer_recorded_city','buyer_recorded_company','buyer_recorded_contact_name','buyer_recorded_phone','buyer_recorded_state','buyer_recorded_street_name','buyer_recorded_street_number','buyer_recorded_street_post_direction','buyer_recorded_street_pre_direction','buyer_recorded_zip_code','buyers_broker_address','buyers_broker_agent_first_name','buyers_broker_agent_last_name','buyers_broker_city','buyers_broker_phone','buyers_broker_state','buyers_broker_street_name','buyers_broker_street_number','buyers_broker_street_post_direction','buyers_broker_street_pre_direction','buyers_broker_zip_code','ceiling_height','comp_id','comps_number','corner','coverage','description_text','document_number','down_payment','fire_sprinkler','first_trust_deed_balance','first_trust_deed_lender','first_trust_deed_payment','first_trust_deed_terms','floor_area_ratio','frontage','gim','grm','gross_income','improvement_ratio','land_area_ac','land_area_sf','land_improvements','land_sf_gross','land_sf_net','latitude','legal_description','listing_broker_address','listing_broker_agent_first_name','listing_broker_agent_last_name','listing_broker_city','listing_broker_phone','listing_broker_state','listing_broker_street_name','listing_broker_street_number','listing_broker_street_post_direction','listing_broker_street_pre_direction','listing_broker_zip_code','loading_docks','longitude','lot_dimensions','map_code','map_page','map_x','map_y','market','market_time','multi_sale_name','net_income','non_arms_length_reasons','number_of_1_bedroom_units','number_of_2_bedroom_units','number_of_3_bedroom_units','number_of_beds','number_of_cranes','number_of_floors','number_of_other_bedroom_units','number_of_parking_spaces','number_of_rooms','number_of_studio_units','number_of_tenants','one_bedroom_mix','other_mix','parcel_number_1_min','parcel_number_2_max','parking_ratio','percent_office','portfolio_city','portfolio_county','portfolio_name','portfolio_state','portfolio_zip','power','price_per_ac_land','price_per_ac_land_net','price_per_room','price_per_sf_net'];
 var COSTAR_NUM=new Set(['sale_price','number_of_units','price_per_unit','building_sf','price_per_sf','vacancy','year_built','pro_forma_cap_rate','actual_cap_rate','age','asking_price','down_payment','first_trust_deed_balance','gim','grm','gross_income','land_area_ac','land_area_sf','land_sf_gross','land_sf_net','latitude','longitude','net_income','number_of_1_bedroom_units','number_of_2_bedroom_units','number_of_3_bedroom_units','number_of_beds','number_of_cranes','number_of_floors','number_of_other_bedroom_units','number_of_parking_spaces','number_of_rooms','number_of_studio_units','number_of_tenants','price_per_ac_land','price_per_ac_land_net','price_per_room','price_per_sf_net']);
-var TREPP_NUM=new Set(['number_of_properties','number_of_notes','trustee_loan_id','year_built','renovation_year','number_of_units','occupancy_pct','ltv','secur_dscr_noi','secur_dscr_ncf','dscr_noi','dscr_ncf','debt_yield_noi','debt_yield_ncf','noi_sqft_or_unit','ncf_sqft_or_unit','expense_sqft_or_unit','balance_sqft_or_unit','noi','pct_change_noi','ncf','pct_change_ncf','revenues','expenses','real_estate_taxes','property_appraisal_value','original_loan_appraised_value','property_appraisal_per_size','most_recent_implied_cap_rate_noi','most_recent_implied_cap_rate_ncf','original_balance','original_balance_sqft_or_unit','current_balance','allocated_balance_pct','loan_rate','estimated_spread_to_tsy','original_term','num_times_known_delinquent_last_12_months','seasoning','remaining_term','periods_past_maturity','remaining_extension_option_periods','prepayment_penalty_exposure_pct','appraisal_reduction','most_recent_aser_amount','cumulative_aser_amount','balance_before_disposition','loss_amount','loss_pct','months_to_recover','penalty_amount','penalty_pct','liquidation_sales_price','net_proceeds_received_on_liquidation','liquidation_expense','zip','securitization_year','sales_price','loan_number','split_orig_trustee_loan_id']);
+var TREPP_NUM=new Set(['number_of_properties','number_of_notes','year_built','renovation_year','number_of_units','occupancy_pct','ltv','secur_dscr_noi','secur_dscr_ncf','dscr_noi','dscr_ncf','debt_yield_noi','debt_yield_ncf','noi_sqft_or_unit','ncf_sqft_or_unit','expense_sqft_or_unit','balance_sqft_or_unit','noi','pct_change_noi','ncf','pct_change_ncf','revenues','expenses','real_estate_taxes','property_appraisal_value','original_loan_appraised_value','property_appraisal_per_size','most_recent_implied_cap_rate_noi','most_recent_implied_cap_rate_ncf','original_balance','original_balance_sqft_or_unit','current_balance','allocated_balance_pct','loan_rate','estimated_spread_to_tsy','original_term','num_times_known_delinquent_last_12_months','seasoning','remaining_term','periods_past_maturity','remaining_extension_option_periods','prepayment_penalty_exposure_pct','appraisal_reduction','most_recent_aser_amount','cumulative_aser_amount','balance_before_disposition','loss_amount','loss_pct','months_to_recover','penalty_amount','penalty_pct','liquidation_sales_price','net_proceeds_received_on_liquidation','liquidation_expense','zip','securitization_year','sales_price','loan_number','split_orig_trustee_loan_id']);
 var SF_FIELDS=['sf_property_id','sf_match_method','sf_owner_name','sf_owner_email','sf_owner_phone','sf_owner_mobile','sf_ownership_entity','sf_primary_contact_name','sf_primary_contact_email','sf_primary_contact_phone','sf_contact_count','sf_contacts_json'];
 
 function treppCol(c){
@@ -2496,11 +2562,48 @@ function yardiAdoptIds(cur,incoming){
   incoming.forEach(function(r){var id=idOf(r);if(!id||have.has(id))return;var ex=byNa.get(na(r));if(ex){ex.property_id=id;have.add(id);byNa.delete(na(r));n++;}});
   return n;
 }
-function keyCostar(r){return isBlank(r.comp_id)?null:"c:"+keyPart(r.comp_id);}
+// A portfolio sale is one Comp ID over several buildings (one row each): those
+// rows key on Comp ID + building address. Single-building comps keep Comp ID
+// alone, so CoStar retyping an address never makes a twin. A comp counts as a
+// portfolio when it repeats in the stored rows OR in the upload (each counted on
+// its own); when two of its buildings share an address the name is added too.
+// setCostarMulti(stored, upload) runs before every CoStar merge.
+var COSTAR_MULTI=new Set(),COSTAR_ADDRDUP=new Set();
+function cAddr(r){return String(r.property_address==null?"":r.property_address).toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
+function setCostarMulti(stored,rows){COSTAR_MULTI=new Set();COSTAR_ADDRDUP=new Set();
+  [stored,rows].forEach(function(list){var n={},a={};(list||[]).forEach(function(r){var k=isBlank(r.comp_id)?"":keyPart(r.comp_id);if(!k)return;
+    n[k]=(n[k]||0)+1;if(n[k]>1)COSTAR_MULTI.add(k);var ak=k+"|"+cAddr(r);a[ak]=(a[ak]||0)+1;if(a[ak]>1)COSTAR_ADDRDUP.add(k);});});}
+function keyCostar(r){if(isBlank(r.comp_id))return null;var k=keyPart(r.comp_id);
+  if(!COSTAR_MULTI.has(k))return "c:"+k;
+  return "c:"+k+"|"+cAddr(r)+(COSTAR_ADDRDUP.has(k)?"|"+String(r.property_name==null?"":r.property_name).toLowerCase().replace(/[^a-z0-9]+/g," ").trim():"");}
+// Rows stored before 2026-11-30 lost an alphanumeric Trustee Loan ID ("BC7467"
+// was read as a number and blanked). Before a merge, an incoming loan whose key
+// is new gives its ID back to the blank row on the same property with the same
+// maturity date or balance, so the merge updates that row instead of adding a
+// twin. TreppCRE property records (no loan) are never touched.
+function treppAdoptIds(cur,incoming){
+  var has=new Set(),blank=new Map(),n=0;
+  cur.forEach(function(r){var k=keyTrepp(r);if(k)has.add(k);
+    if(isBlank(r.trustee_loan_id)&&!isBlank(r.trepp_real_id)&&!/treppcre/i.test(String(r.source||""))){var a=keyPart(r.trepp_real_id);if(!blank.has(a))blank.set(a,[]);blank.get(a).push(r);}});
+  incoming.forEach(function(r){
+    var raw=r.trustee_loan_id==null?"":String(r.trustee_loan_id).trim();
+    if(!raw||NULLS[raw]===1||isBlank(r.trepp_real_id))return;
+    var tid=keyPart(raw),a=keyPart(r.trepp_real_id),k="t:"+a+"|"+tid;if(has.has(k))return;
+    var list=blank.get(a);if(!list||!list.length)return;
+    var mat=cleanVal(r.maturity_date,false),bal=cleanVal(r.current_balance,true);
+    var i=list.findIndex(function(x){return (mat&&String(x.maturity_date||"").slice(0,10)===String(mat).slice(0,10))||(bal!=null&&Number(x.current_balance)===bal);});
+    if(i<0)return;
+    list[i].trustee_loan_id=raw;list.splice(i,1);has.add(k);n++;});
+  return n;
+}
 function keyTrepp(r){var a=isBlank(r.trepp_real_id)?"":keyPart(r.trepp_real_id);var b=isBlank(r.trustee_loan_id)?"":keyPart(r.trustee_loan_id);if(!a&&!b)return null;return "t:"+a+"|"+b;}
 
+// ID columns stay text even when older rows hold numbers: Trepp's Trustee Loan
+// ID mixes "1720006519" with "BC7467", and a number-only read blanks the latter.
+var NEVER_NUM=['trustee_loan_id'];
 function mergeInto(cur,incoming,keyOf,extraNum){
   var numeric=inferNumeric(cur,extraNum);
+  NEVER_NUM.forEach(function(k){numeric.delete(k);});
   var idx=new Map(),maxId=0;
   cur.forEach(function(r){var k=keyOf(r);if(k)idx.set(k,r);var n=Number(r.id);if(!isNaN(n)&&n>maxId)maxId=n;});
   var st={added:0,updated:0,unchanged:0,skipped:0,newRows:[],changed:[],fieldCounts:{}};
@@ -2516,8 +2619,8 @@ function mergeInto(cur,incoming,keyOf,extraNum){
       for(var c2 in row){var nv=row[c2];if(nv===null)continue;if(ex[c2]!==nv){
         // record real changes for the preview (450000.0 vs 450000 is not one)
         var ov=ex[c2],same=(typeof ov==="number"||typeof nv==="number")?Number(ov)===Number(nv):String(ov==null?"":ov).trim()===String(nv).trim();
-        if(!same){diffs.push([c2,ov,nv]);st.fieldCounts[c2]=(st.fieldCounts[c2]||0)+1;}
-        ex[c2]=nv;ch++;}}
+        if(!same){diffs.push([c2,ov,nv]);st.fieldCounts[c2]=(st.fieldCounts[c2]||0)+1;ch++;}
+        ex[c2]=nv;}}
       if(diffs.length&&st.changed.length<300)st.changed.push({row:ex,diffs:diffs});
       if(ch>0)st.updated++;else st.unchanged++;
     }
@@ -2994,9 +3097,9 @@ async function analyze(){
     if(p.source==="salesforce"){sfFile=p;return;}
     var stt;
     if(p.source==="reonomy")stt=mergeInto(datasets.reonomy,p.rows,keyReonomy,[]);
-    else if(p.source==="costar")stt=mergeInto(datasets.costar,p.rows,keyCostar,COSTAR_NUM);
+    else if(p.source==="costar"){setCostarMulti(datasets.costar,p.rows);stt=mergeInto(datasets.costar,p.rows,keyCostar,COSTAR_NUM);}
     else if(p.source==="yardi"){var nAdopt=yardiAdoptIds(datasets.yardi,p.rows);stt=mergeInto(datasets.yardi,p.rows,keyYardi,["units","sqft","latitude","longitude"]);if(nAdopt){stt.updated+=nAdopt;if(stt.unchanged>=nAdopt)stt.unchanged-=nAdopt;}}
-    else stt=mergeInto(datasets.trepp,p.rows,keyTrepp,TREPP_NUM);
+    else{treppAdoptIds(datasets.trepp,p.rows);stt=mergeInto(datasets.trepp,p.rows,keyTrepp,TREPP_NUM);}
     if(stt.added||stt.updated)dirty.add(p.source);
     if(stt.newRows&&stt.newRows.length)stt.newRows.forEach(function(r){allNew.push({row:r,src:p.source});});
     previews.push({fname:p.fname,src:p.source,stt:stt});
