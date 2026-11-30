@@ -573,7 +573,7 @@ body.dots-off #map .leaflet-control-zoom{opacity:0;transition:none}
     <div class="ag-foot">One sign-in covers LoanID, GreyHub and the PBS8 database.</div>
   </div>
 </div>
-<div id="verBadge">v62</div>
+<div id="verBadge">v63</div>
 <div id="landing">
   <div id="landingMap"></div>
   <div class="lp-scrim"></div>
@@ -4153,5 +4153,36 @@ else init();
   }
   window.lidSnapshotBuildRow=buildRow;   // for testing
   window.addEventListener("lid:loaded",function(){setTimeout(sync,5000);});
+})();
+</script>
+<script>
+// ─── County border (Montgomery / Prince George's) ───
+// A solid black line on the county boundary from regions.geojson (Census
+// county outline, within ~100 ft of TIGER), drawn under the property dots
+// and redrawn whenever a market finishes loading.
+(function(){
+  var OUTLINED={montgomery:1,princegeorges:1},layer=null,gj=null,tries=0;
+  function shapes(){
+    return gj?Promise.resolve(gj):fetch("regions.geojson").then(function(r){return r.ok?r.json():null;})
+      .then(function(j){gj=j;return j;}).catch(function(){return null;});
+  }
+  function draw(){
+    var m=window.map,reg=window.GS_REGION;
+    if(layer&&layer._map)layer._map.removeLayer(layer);
+    layer=null;
+    if(!OUTLINED[reg])return;
+    if(!m){if(tries++<40)setTimeout(draw,250);return;}
+    tries=0;
+    shapes().then(function(j){
+      if(!j||window.GS_REGION!==reg||window.map!==m)return;
+      var feats=(j.features||[]).filter(function(f){return (f.properties||{}).region===reg;});
+      if(!feats.length)return;
+      if(!m.getPane("countyLine")){var pn=m.createPane("countyLine");pn.style.zIndex=390;pn.style.pointerEvents="none";}
+      if(layer&&layer._map)layer._map.removeLayer(layer);
+      layer=L.geoJSON({type:"FeatureCollection",features:feats},
+        {pane:"countyLine",interactive:false,style:{color:"#000",weight:2.5,opacity:1,fill:false}}).addTo(m);
+    });
+  }
+  window.addEventListener("lid:loaded",draw);
 })();
 </script>
