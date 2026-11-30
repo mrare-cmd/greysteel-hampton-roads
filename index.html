@@ -573,7 +573,7 @@ body.dots-off #map .leaflet-control-zoom{opacity:0;transition:none}
     <div class="ag-foot">One sign-in covers LoanID, GreyHub and the PBS8 database.</div>
   </div>
 </div>
-<div id="verBadge">v64</div>
+<div id="verBadge">v65</div>
 <div id="landing">
   <div id="landingMap"></div>
   <div class="lp-scrim"></div>
@@ -1200,8 +1200,8 @@ async function loadData(){
     if(!m)return [String(a||'')];
     const lo=parseInt(m[1],10),hi=parseInt(m[2],10);
     if(!(hi>lo)||hi-lo>60)return [String(a||'')];
-    const out=[String(a||'')];
-    for(let n=lo;n<=hi;n++)out.push(n+' '+m[3]);
+    const out=[String(a||'')],step=(lo%2)===(hi%2)?2:1;   // one side of the street
+    for(let n=lo;n<=hi;n+=step)out.push(n+' '+m[3]);
     return out;
   }
   // Parcel numbers in one shape across sources: DC Reonomy "6271-0000-0813" /
@@ -1369,19 +1369,25 @@ async function loadData(){
       placeKeys([p.apn,p._trepp&&p._trepp.assessor_parcel_num],p.address_line_1).forEach(k=>shown.add(k));
       const c=p._costar;if(c)placeKeys([c.parcel_number_1_min,c.parcel_number_2_max],c.property_address).forEach(k=>shown.add(k));
       const la=parseFloat(p.latitude),lo=parseFloat(p.longitude),ms=Date.parse(p.sale_recorded_date||0)||0;
-      if(!isNaN(la)&&!isNaN(lo))pins.push([la,lo,ms]);
-      if(c&&c._lat!==undefined)pins.push([c._lat,c._lng,ms]);
+      const cid=c?String(c.comp_id||''):'',cad=c?normalizeAddr(c.property_address||''):'';
+      if(!isNaN(la)&&!isNaN(lo))pins.push([la,lo,ms,cid,cad]);
+      if(c&&c._lat!==undefined)pins.push([c._lat,c._lng,ms,cid,cad]);
     });
     const grid={};pins.forEach(q=>{const k=`${Math.round(q[0]*1000)}_${Math.round(q[1]*1000)}`;(grid[k]=grid[k]||[]).push(q);});
-    const nearShown=(la,lo,ms)=>{const bl=Math.round(la*1000),bg=Math.round(lo*1000);for(let dl=-1;dl<=1;dl++)for(let dg=-1;dg<=1;dg++)for(const q of grid[`${bl+dl}_${bg+dg}`]||[])if(q[2]>=ms&&haversineMeters(la,lo,q[0],q[1])<20)return true;return false;};
+    // (a building of the same portfolio sale at another address is not "the same building")
+    const nearShown=(la,lo,ms,c)=>{const bl=Math.round(la*1000),bg=Math.round(lo*1000),cid=String(c.comp_id||''),cad=normalizeAddr(c.property_address||'');
+      for(let dl=-1;dl<=1;dl++)for(let dg=-1;dg<=1;dg++)for(const q of grid[`${bl+dl}_${bg+dg}`]||[]){
+        if(cid&&q[3]===cid&&q[4]!==cad)continue;
+        if(q[2]>=ms&&haversineMeters(la,lo,q[0],q[1])<20)return true;}return false;};
     const loose=(costarArr||[]).filter(c=>!taken.has(c)).sort((x,y)=>saleMs(y)-saleMs(x));   // newest first
     loose.forEach(c=>{
       const ks=placeKeys([c.parcel_number_1_min,c.parcel_number_2_max],c.property_address);
       if(ks.some(k=>shown.has(k)))return;
-      if(c._lat!==undefined&&nearShown(c._lat,c._lng,saleMs(c)))return;
+      if(c._lat!==undefined&&nearShown(c._lat,c._lng,saleMs(c),c))return;
       ks.forEach(k=>shown.add(k));
-      if(c._lat!==undefined){const k=`${Math.round(c._lat*1000)}_${Math.round(c._lng*1000)}`;(grid[k]=grid[k]||[]).push([c._lat,c._lng,saleMs(c)]);}
-      const city=c.portfolio_city||(window.GS_REGION==='dc'?'Washington':null),st=c.portfolio_state||null;
+      if(c._lat!==undefined){const k=`${Math.round(c._lat*1000)}_${Math.round(c._lng*1000)}`;(grid[k]=grid[k]||[]).push([c._lat,c._lng,saleMs(c),String(c.comp_id||''),normalizeAddr(c.property_address||'')]);}
+      const real=v=>v&&!/^multiple$/i.test(String(v).trim())?v:null;   // portfolio sales say "Multiple"
+      const city=real(c.portfolio_city)||(window.GS_REGION==='dc'?'Washington':null),st=real(c.portfolio_state)||(typeof REGION_STATE!=='undefined'?REGION_STATE[window.GS_REGION]:null)||null;
       const pseudo={id:`costar_${c.id}`,address_line_1:c.property_address||c.property_name,address_city:city,address_state:st,address_postal_code:c.portfolio_zip||null,
         address_full:[c.property_address||c.property_name,city,st].filter(Boolean).join(', '),apn:c.parcel_number_1_min||null,
         property_type:'Multifamily',year_built:c.year_built,total_units:c.number_of_units,
@@ -1487,7 +1493,9 @@ async function loadData(){
       const yu=num(y.units)||0;
       let best=(cands.get(y)||[]).filter(m=>(m.tier===1||m.tier===3)&&owner.has(m.p)).sort((a,b)=>a.tier-b.tier||a.d-b.d)[0];
       if(!best){const yq=pinOf(y),place=new Set(toks([y.city,y.submarket].join(' '))),nw=toks(yardiName(y.property_name)).filter(w=>!place.has(w));
+        const yo=String(y.owner||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
         if(yq&&nw.length)owner.forEach((l,p)=>{if(best)return;const q=pinOf(p),t=p._trepp;if(!q||!t)return;
+          const lo=String((l[0]&&l[0].y.owner)||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();if(yo&&lo&&yo!==lo)return;
           const lw=new Set(toks(t.property_name).concat(toks(t.loan_name)));const d=haversineMeters(yq[0],yq[1],q[0],q[1]);
           if(d<=300&&nw.some(w=>w.length>=5&&lw.has(w)&&!toks(p.address_city||'').includes(w)))best={y,p,tier:5,how:'loan name',d};});}
       if(!best||!owner.has(best.p))return;
@@ -2596,7 +2604,16 @@ function treppAdoptIds(cur,incoming){
     list[i].trustee_loan_id=raw;list.splice(i,1);has.add(k);n++;});
   return n;
 }
-function keyTrepp(r){var a=isBlank(r.trepp_real_id)?"":keyPart(r.trepp_real_id);var b=isBlank(r.trustee_loan_id)?"":keyPart(r.trustee_loan_id);if(!a&&!b)return null;return "t:"+a+"|"+b;}
+function keyTrepp(r){var a=isBlank(r.trepp_real_id)?"":keyPart(r.trepp_real_id);var b=isBlank(r.trustee_loan_id)?"":keyPart(r.trustee_loan_id);if(!a&&!b)return null;
+  // no Trustee Loan ID: two loans on one property must not merge, so the origination date joins the key
+  if(!b&&!isBlank(r.origination_date))return "t:"+a+"||o:"+String(r.origination_date).slice(0,10);
+  return "t:"+a+"|"+b;}
+// Trepp sometimes lists one loan twice (e.g. "K Series" and "MSCR"), and only one
+// copy may carry a flag: the merge keeps the last copy, so a "Yes" on any copy wins.
+function treppFlagDupes(rows){var by={};rows.forEach(function(r){var tid=r.trustee_loan_id==null?"":String(r.trustee_loan_id).trim();if(!tid||NULLS[tid]===1||isBlank(r.trepp_real_id))return;
+    var k=keyPart(r.trepp_real_id)+"|"+keyPart(tid);(by[k]=by[k]||[]).push(r);});
+  Object.keys(by).forEach(function(k){var g=by[k];if(g.length<2)return;["watchlist_status","spec_serv_status"].forEach(function(f){
+    if(g.some(function(r){return /^yes$/i.test(String(r[f]||"").trim());}))g.forEach(function(r){r[f]="Yes";});});});}
 
 // ID columns stay text even when older rows hold numbers: Trepp's Trustee Loan
 // ID mixes "1720006519" with "BC7467", and a number-only read blanks the latter.
@@ -3099,7 +3116,7 @@ async function analyze(){
     if(p.source==="reonomy")stt=mergeInto(datasets.reonomy,p.rows,keyReonomy,[]);
     else if(p.source==="costar"){setCostarMulti(datasets.costar,p.rows);stt=mergeInto(datasets.costar,p.rows,keyCostar,COSTAR_NUM);}
     else if(p.source==="yardi"){var nAdopt=yardiAdoptIds(datasets.yardi,p.rows);stt=mergeInto(datasets.yardi,p.rows,keyYardi,["units","sqft","latitude","longitude"]);if(nAdopt){stt.updated+=nAdopt;if(stt.unchanged>=nAdopt)stt.unchanged-=nAdopt;}}
-    else{treppAdoptIds(datasets.trepp,p.rows);stt=mergeInto(datasets.trepp,p.rows,keyTrepp,TREPP_NUM);}
+    else{treppFlagDupes(p.rows);treppAdoptIds(datasets.trepp,p.rows);stt=mergeInto(datasets.trepp,p.rows,keyTrepp,TREPP_NUM);}
     if(stt.added||stt.updated)dirty.add(p.source);
     if(stt.newRows&&stt.newRows.length)stt.newRows.forEach(function(r){allNew.push({row:r,src:p.source});});
     previews.push({fname:p.fname,src:p.source,stt:stt});
