@@ -573,7 +573,7 @@ body.dots-off #map .leaflet-control-zoom{opacity:0;transition:none}
     <div class="ag-foot">One sign-in covers LoanID, GreyHub and the PBS8 database.</div>
   </div>
 </div>
-<div id="verBadge">v65</div>
+<div id="verBadge">v66</div>
 <div id="landing">
   <div id="landingMap"></div>
   <div class="lp-scrim"></div>
@@ -1078,7 +1078,7 @@ async function geocodeMany(list,onProgress){
   return out;
 }
 window.geocodeMany=geocodeMany;
-var REGION_STATE={hampton:"VA",dc:"DC",princegeorges:"MD",montgomery:"MD"};
+var REGION_STATE={hampton:"VA",dc:"DC",princegeorges:"MD",montgomery:"MD",baltimore:"MD"};
 // Properties with no map location get one in the background after a market
 // loads, so they appear on the map and in draw/radius filters. Display only:
 // nothing is saved here (uploads save coordinates with the data).
@@ -1888,7 +1888,7 @@ function buildChips(p){
   var API="https://hap-update.mrareshide.workers.dev";
   function auth(){try{return {Authorization:"Bearer "+(localStorage.getItem("hap_session")||"")};}catch(e){return {};}}
   function esc(v){return String(v==null?"":v).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
-  var MK={hampton:"Hampton Roads",dc:"Washington DC",montgomery:"Montgomery",princegeorges:"Prince George's"};
+  var MK={hampton:"Hampton Roads",dc:"Washington DC",montgomery:"Montgomery",princegeorges:"Prince George's",baltimore:"Baltimore City"};
   var panel=document.createElement("div");panel.id="usePanel";
   panel.innerHTML='<div class="up-card"><button type="button" class="ubtn close" id="useClose">Close</button><h3>Usage &amp; upload history</h3><div class="up-sub">Uploads come from the private data repo; each one can be undone if nothing newer changed its files.</div><h4>Recent uploads</h4><div id="useHist" class="muted">Loading&hellip;</div><h4>Who uses LoanID (last 90 days)</h4><div id="useStats" class="muted">Loading&hellip;</div></div>';
   document.body.appendChild(panel);
@@ -2766,7 +2766,7 @@ function sfMatchAll(datasets,csvRows){
 // ── Census geocoding for new Trepp rows ──
 function regionState(){
   var r=(window.GS_REGION||"hampton");
-  return ({hampton:"VA",dc:"DC",princegeorges:"MD",montgomery:"MD"})[r]||"VA";
+  return ({hampton:"VA",dc:"DC",princegeorges:"MD",montgomery:"MD",baltimore:"MD"})[r]||"VA";
 }
 function regionCity(city){
   var c=String(city||"").trim();
@@ -3743,7 +3743,9 @@ var REGIONS=[
    center:[38.8334,-76.8779],zoom:9,view:{center:[38.8334,-76.8779],zoom:10},
    labelAt:[38.7450,-76.8300]},
   {id:"montgomery",name:"Montgomery County",meta:"Silver Spring \u00b7 Bethesda \u00b7 +4",ready:true,
-   center:[39.1439,-77.2080],zoom:9,view:{center:[39.1439,-77.2080],zoom:10}}
+   center:[39.1439,-77.2080],zoom:9,view:{center:[39.1439,-77.2080],zoom:10}},
+  {id:"baltimore",name:"Baltimore City",meta:"Downtown \u00b7 Mount Vernon \u00b7 Canton \u00b7 +6",ready:true,
+   center:[39.2992,-76.6094],zoom:11,view:{center:[39.3000,-76.6120],zoom:12}}
 ];
 // Fallback shapes if regions.geojson is missing (rough, replaced once built).
 var FALLBACK={type:"FeatureCollection",features:[
@@ -3754,7 +3756,9 @@ var FALLBACK={type:"FeatureCollection",features:[
  {type:"Feature",properties:{region:"princegeorges"},geometry:{type:"Polygon",coordinates:[[
    [-77.0864,39.1313],[-76.6695,39.1313],[-76.6695,38.5354],[-77.0864,38.5354],[-77.0864,39.1313]]]}},
  {type:"Feature",properties:{region:"montgomery"},geometry:{type:"Polygon",coordinates:[[
-   [-77.5275,39.3535],[-76.8885,39.3535],[-76.8885,38.9343],[-77.5275,38.9343],[-77.5275,39.3535]]]}}
+   [-77.5275,39.3535],[-76.8885,39.3535],[-76.8885,38.9343],[-77.5275,38.9343],[-77.5275,39.3535]]]}},
+ {type:"Feature",properties:{region:"baltimore"},geometry:{type:"Polygon",coordinates:[[
+   [-76.7113,39.3720],[-76.5297,39.3720],[-76.5297,39.1972],[-76.7113,39.1972],[-76.7113,39.3720]]]}}
 ]};
 
 var lmap=null,groups={},entered=false;
@@ -4011,7 +4015,7 @@ else init();
 // so copying it, or the Copy link buttons, gives a link that reopens the same
 // market, property and filters for any signed-in colleague.
 (function(){
-  var MK={hampton:"Hampton Roads",dc:"Washington DC",montgomery:"Montgomery",princegeorges:"Prince George's"};
+  var MK={hampton:"Hampton Roads",dc:"Washington DC",montgomery:"Montgomery",princegeorges:"Prince George's",baltimore:"Baltimore City"};
   function b64e(s){return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
   function b64d(s){s=String(s).replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";return decodeURIComponent(escape(atob(s)));}
   function esc(v){return String(v==null?"":v).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
@@ -4276,12 +4280,12 @@ else init();
 })();
 </script>
 <script>
-// ─── County border (Montgomery / Prince George's) ───
+// ─── County border (Montgomery / Prince George's / Baltimore City) ───
 // A solid black line on the county boundary from regions.geojson (Census
 // county outline, within ~100 ft of TIGER), drawn under the property dots
 // and redrawn whenever a market finishes loading.
 (function(){
-  var OUTLINED={montgomery:1,princegeorges:1},layer=null,gj=null,tries=0;
+  var OUTLINED={montgomery:1,princegeorges:1,baltimore:1},layer=null,gj=null,tries=0;
   function shapes(){
     return gj?Promise.resolve(gj):fetch("regions.geojson").then(function(r){return r.ok?r.json():null;})
       .then(function(j){gj=j;return j;}).catch(function(){return null;});
