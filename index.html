@@ -572,7 +572,7 @@ body.dots-off #map .leaflet-control-zoom{opacity:0;transition:none}
     <div class="ag-foot">One sign-in covers LoanID, GreyHub and the PBS8 database.</div>
   </div>
 </div>
-<div id="verBadge">v70</div>
+<div id="verBadge">v71</div>
 <div id="landing">
   <div id="landingMap"></div>
   <div class="lp-scrim"></div>
@@ -863,8 +863,13 @@ const rodSrc=()=>window.GS_REGION==='montgomery'?'Montgomery County land records
 function filingAge(v){const d=parseD(v);return d?(Date.now()-d.getTime())/YR_MS:null;}
 function filingWeight(v){const a=filingAge(v);if(a===null)return null;return a<=0.5?1:a<=1?0.6:a<=2?0.25:0;}
 function withinYears(v,n){const a=filingAge(v);return a!==null&&a<=n;}
+// The property's live Trepp loans: the one it scores on (unless released at a sale) and its other loans
+// that are neither refinanced away nor released, with a balance.
+function treppLoansLive(p){const t=p._trepp;if(!t)return [];
+  const live=o=>!o._superseded&&!o._released&&(parseFloat(String(o.current_balance==null?'':o.current_balance).replace(/,/g,''))||0)>0;
+  return [...(t._released?[]:[t]),...(t._loanHistory||[]).filter(live)];}
 function scoreProperty(p){
-  const details=[];const t=p._trepp;const catScores={};
+  const details=[];const t=p._trepp&&!p._trepp._released?p._trepp:null;const catScores={};
   // The current loan is the Maturity filter's: Trepp first, else the latest
   // Reonomy recorded mortgage. While it runs, hold milestones do not score (a
   // 10-yr loan makes the 5-yr hold moot); see LOAN MATURITY for the curve.
@@ -910,7 +915,10 @@ function scoreProperty(p){
     const lStr=lender?` (${lender}${amt?', '+amt:''})`:amt?` (${amt})`:'';
     const pre=tr?`${IC.trepp}Trepp: `:rm&&rm.junior?'Recorded mortgage (earlier loan, probable senior): ':'Recorded mortgage: ',ds=matDate?fmtDate(matDate):'';
     let lbl='';
-    if(tr&&periodsPast>0){matScore=95;lbl=`${Math.round(periodsPast)} period${periodsPast!==1?'s':''} past original maturity${lStr}${ds?' — matured '+ds:''}`;}
+    const tBal=tr&&t?(parseFloat(String(t.current_balance==null?'':t.current_balance).replace(/,/g,''))||0):0,tUn=tr&&t?(parseFloat(t.number_of_units)||parseFloat(p.total_units)||0):0;
+    const pubSmall=tBal>0&&tUn>0&&tBal/tUn<5000&&typeof SUBSIDY_LENDER!=='undefined'&&SUBSIDY_LENDER.test(String(t.originator||''));
+    if(pubSmall)lbl=`Matures ${ds||'(date unknown)'}${lStr} — a small public loan (under $5k a unit), not a refinance trigger: not scored`;
+    else if(tr&&periodsPast>0){matScore=95;lbl=`${Math.round(periodsPast)} period${periodsPast!==1?'s':''} past original maturity${lStr}${ds?' — matured '+ds:''}`;}
     else if(matDays>1095)lbl=`Matures ${ds}${lStr} (more than 3 yrs out)`;
     else if(matDays>365){matScore=Math.round(15+80*(1095-matDays)/730);lbl=`Matures in ~${(matDays/365).toFixed(1)} yrs — ${ds}${lStr}`;}
     else if(matDays>=0){matScore=95;lbl=`Matures within 1 year — ${ds}${lStr}`;}
@@ -921,6 +929,7 @@ function scoreProperty(p){
     if(tr&&remainTerm!==null&&!matOverrideNote)details.push({cat:'Loan Maturity',label:`${IC.trepp}Trepp: ${remainTerm} months remaining term`,trepp:true});
     if(matScore>0)catScores.loanMaturity=matScore;
   }
+  if(p._trepp&&p._trepp._released)details.push({cat:'Loan Maturity',label:`${IC.trepp}Trepp: the ${p._trepp.source||''} loan on record (${fmtMoney(p._trepp.current_balance)}, matures ${fmtDate(p._trepp.maturity_date)}) is a single-asset allocation released when the property sold on ${fmtDate(p._trepp._released)} — not scored`,trepp:true});
   if(matSrc!=='trepp'&&window.recMorts){
     const rm=recMorts(p),l=rm.latest;
     if(rm.junior)details.push({cat:'Loan Maturity',label:`Newer recorded mortgage looks junior (${rm.why}): ${l.lender||'lender unknown'}${l.amount?', '+fmtMoney(l.amount):''}${l.recRaw?', recorded '+fmtDate(l.recRaw):''} — not used for maturity${rm.earlier.mat?'':'; the earlier loan has no maturity on record'}`});
@@ -976,6 +985,14 @@ function scoreProperty(p){
     if(dscr!==null&&dscr>0){if(dscr<1.0)dSignals.push({s:80,label:`${IC.trepp}Trepp: DSCR ${dscr.toFixed(2)} — loan not covering debt service`,trepp:true});else if(dscr<1.25)dSignals.push({s:50,label:`${IC.trepp}Trepp: DSCR ${dscr.toFixed(2)} — stressed (below 1.25)`,trepp:true});else dSignals.push({s:0,label:`${IC.trepp}Trepp: DSCR ${dscr.toFixed(2)} — healthy`,trepp:true});}
     if(ltv!==null&&ltv>0){if(ltv>90)dSignals.push({s:60,label:`${IC.trepp}Trepp: LTV ${ltv.toFixed(1)}% — critically overleveraged`,trepp:true});else if(ltv>80)dSignals.push({s:35,label:`${IC.trepp}Trepp: LTV ${ltv.toFixed(1)}% — overleveraged`,trepp:true});else dSignals.push({s:0,label:`${IC.trepp}Trepp: LTV ${ltv.toFixed(1)}%`,trepp:true});}
     if(modLoan==='yes'){const mt=t.modification_type_servicer&&t.modification_type_servicer!=='-'?` (${t.modification_type_servicer})`:'';const md=t.modification_execution_date&&t.modification_execution_date!=='-'?t.modification_execution_date:null;tAged(40,md,`${IC.trepp}Trepp: Loan has been modified${mt}${md?' ('+fmtDate(md)+')':''}`);}
+    treppLoansLive(p).filter(o=>o!==t).forEach(o=>{
+      // the same loan filed twice (Freddie K-Series and "Freddie Mac - Other" copies) is this loan, not another one
+      const d10=v=>String(v||'').slice(0,10),same=t&&d10(o.origination_date)===d10(t.origination_date)&&d10(o.maturity_date)===d10(t.maturity_date)&&String(o.original_balance)===String(t.original_balance);
+      const nm=same?`this loan (its ${o.category||o.source||'other'} listing)`:`another loan on this property (${o.source||'Trepp'}${o.current_balance?', '+fmtMoney(o.current_balance):''})`;
+      if(specServ!=='yes'&&String(o.spec_serv_status||'').toLowerCase()==='yes')dSignals.push({s:100,label:`${IC.trepp}Trepp: ${IC.alert}${nm} is in special servicing`,trepp:true});
+      if(dq!==2&&dqLevel(o.delinquency_status)===2)dSignals.push({s:90,label:`${IC.trepp}Trepp: ${nm} is delinquent — ${o.delinquency_status}`,trepp:true});
+      if(watchlist!=='yes'&&String(o.watchlist_status||'').toLowerCase()==='yes'){const wd=o.watchlist_date&&o.watchlist_date!=='-'?` since ${fmtDate(o.watchlist_date)}`:'';dSignals.push({s:65,label:`${IC.trepp}Trepp: ${nm} on watchlist${wd}`,trepp:true});}
+    });
     if(periodsPast>0&&!effectiveMat)dSignals.push({s:85,label:`${IC.trepp}Trepp: ${Math.round(periodsPast)} period${periodsPast!==1?'s':''} past maturity`,trepp:true});
     if(dSignals.length===0)dSignals.push({s:0,label:`${IC.trepp}Trepp: Loan current — no distress signals`,trepp:true});
   } else if(dSignals.length===0){dSignals.push({s:0,label:'No distress signals on record (no Trepp data)'});}
@@ -1107,7 +1124,7 @@ async function marketTest(reg){
     return inside(lng,lat)||inside(lng+d,lat)||inside(lng-d,lat)||inside(lng,lat+d)||inside(lng,lat-d);};
 }
 window.marketTest=marketTest;
-var REGION_STATE={hampton:"VA",dc:"DC",princegeorges:"MD",montgomery:"MD",baltimore:"MD"};
+var REGION_STATE={hampton:"VA",dc:"DC",princegeorges:"MD",montgomery:"MD",baltimore:"MD",nova:"VA"};
 // Properties with no map location get one in the background after a market
 // loads, so they appear on the map and in draw/radius filters. Display only:
 // nothing is saved here (uploads save coordinates with the data).
@@ -1169,7 +1186,7 @@ async function loadData(){
   // trepp_real_id, keeping the property's largest live loan (its maturity,
   // lender and balance drive the score) and parking the rest.
   // Nursing homes / assisted living file as Multifamily in Trepp: left out.
-  trepps=(trepps||[]).filter(t=>!/nursing|\bicf\b|assisted|skilled|memory care|\bhospital\b|health ?care/i.test(String(t.trepp_subtype||'')));
+  trepps=(trepps||[]).filter(t=>!/nursing|\bicf\b|assisted|skilled|memory care|\bhospital\b|health ?care|mobile home|manufactured/i.test(String(t.trepp_subtype||'')));
   (function(){
     const bal=v=>{const n=parseFloat(String(v==null?'':v).replace(/,/g,''));return isNaN(n)?null:n;};
     const dt=v=>String(v||'').slice(0,10);
@@ -1199,13 +1216,14 @@ async function loadData(){
       const msOf=v=>{const x=Date.parse(dt(v));return isNaN(x)?null:x;};
       const refi=(older,newer)=>older.some(t=>{const b=bal(t.current_balance)||0,o=msOf(t.origination_date),m=msOf(t.maturity_date);
         return b>0&&o!==null&&m!==null&&newer.some(u=>{const uo=msOf(u.origination_date);return uo!==null&&uo>o&&uo>=m-730*864e5&&(bal(u.current_balance)||0)>=0.7*b;});});
+      const facility=g=>g.some(t=>/credit facility/i.test(String(t.category||'')));
       const info=keys.map(k=>({k,g:groups[k],p:pinOf(groups[k]),w:null})),cell={};
       info.forEach(x=>{if(!x.p)return;const c=Math.round(x.p[0]*1000)+'_'+Math.round(x.p[1]*1000);(cell[c]=cell[c]||[]).push(x);});
       info.forEach(x=>{if(!x.p)return;const bl=Math.round(x.p[0]*1000),bg=Math.round(x.p[1]*1000);
         for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const y of cell[(bl+i)+'_'+(bg+j)]||[]){
           if(y.k<=x.k||haversineMeters(x.p[0],x.p[1],y.p[0],y.p[1])>60)continue;
           x.w=x.w||words(x.g);y.w=y.w||words(y.g);
-          if([...x.w].some(w=>y.w.has(w))&&(refi(x.g,y.g)||refi(y.g,x.g)))join(x.k,y.k);}});
+          if([...x.w].some(w=>y.w.has(w))&&!(facility(x.g)&&facility(y.g))&&(refi(x.g,y.g)||refi(y.g,x.g)))join(x.k,y.k);}});
       const merged={};keys.forEach(k=>{const r=find(k);(merged[r]=merged[r]||[]).push(...groups[k]);});
       keys.forEach(k=>{delete groups[k];});Object.assign(groups,merged);
     }
@@ -1225,6 +1243,11 @@ async function loadData(){
       const ms=v=>{const x=Date.parse(dt(v));return isNaN(x)?null:x;};
       const sup=new Set(g.filter(t=>{const b=bal(t.current_balance)||0,o=ms(t.origination_date),m=ms(t.maturity_date);
         return b>0&&o!==null&&m!==null&&g.some(u=>{const uo=ms(u.origination_date);return u!==t&&uo!==null&&uo>o&&uo>=m-730*864e5&&(bal(u.current_balance)||0)>=0.7*b;});}));
+      g.forEach(t=>{const sd=ms(t.sales_date),od=ms(t.origination_date);
+        // (not when a split note of the same loan is still live in another deal: Windsor at Fair Lakes' buyer assumed it)
+        if(/single asset/i.test(String(t.category||''))&&sd!==null&&od!==null&&sd>od+30*864e5
+          &&!g.some(u=>u!==t&&dt(u.origination_date)===dt(t.origination_date)&&!/single asset/i.test(String(u.category||'')))){t._released=dt(t.sales_date);sup.add(t);}
+        t._superseded=sup.has(t);});
       if(g.length>1){
         g.sort((a,b)=>{
           const sa=sup.has(a)?1:0,sb=sup.has(b)?1:0;if(sa!==sb)return sa-sb;
@@ -1459,7 +1482,9 @@ async function loadData(){
             if(takenC.has(c))continue;
             const cu=parseFloat(c.number_of_units),dist=haversineMeters(lat,lng,c._lat,c._lng),shared=nameToks(c.property_name).some(w=>mine.has(w));
             let ok=false;
-            if(units>=50&&dist<=250)ok=cu===units||(Math.abs(cu-units)<=Math.max(1,0.005*units)&&shared);
+            if(units>=50&&dist<=250){const ty=parseFloat(p._trepp.year_built),cy=parseFloat(c.year_built),yrOk=!(ty>1800&&cy>1800&&Math.abs(ty-cy)>3);
+              const yrSame=ty>1800&&cy>1800&&Math.abs(ty-cy)<=3;   // BLVD Ansel 2022 = 33 Maryland Ave 2021, 199 m
+              ok=(cu===units&&(shared||yrSame||(dist<=150&&yrOk)))||(Math.abs(cu-units)<=Math.max(1,0.005*units)&&shared);}
             if(!ok&&dist<=150&&bName(c.property_name)&&bName(c.property_name)===bName(p._trepp.property_name)&&Math.abs(cu-units)<=Math.max(1,0.05*units))ok=true;
             if(!ok&&dist<=150&&cu===units){
               const hc=houseStreet(c.property_address);
@@ -1566,6 +1591,7 @@ async function loadData(){
     const groupUnits=p=>[p,...siblings(p)].reduce((t,o)=>t+(num(o.total_units)||0),0);
     const counts=p=>[p.total_units,p._reonomy_units,p._trepp&&p._trepp.number_of_units,p._costar&&p._costar.number_of_units].map(num).filter(Boolean);
     const near=(a,b)=>Math.abs(a-b)<=Math.max(3,0.1*a);
+    const cUse=new Map();allData.forEach(q=>{if(q._costar)cUse.set(q._costar,(cUse.get(q._costar)||0)+1);});
     const unitsAgree=(yu,p)=>!!yu&&(counts(p).some(u=>near(yu,u))||(siblings(p).length>0&&Math.abs(groupUnits(p)-yu)<=Math.max(3,0.15*yu)));
     const plausible=(yu,p)=>{if(!yu)return true;const cap=Math.max(0,...counts(p),groupUnits(p));return !cap||yu<=1.6*cap;};
     const nameWords=p=>new Set([bldgName(p),p._trepp&&p._trepp.property_name,p._costar&&p._costar.property_name,p.reported_owner_name].flatMap(toks));
@@ -1653,7 +1679,7 @@ async function loadData(){
         p._yardiComplex={units:yu,parcels:picked.length+1};
         picked.forEach(o=>{o._partOfYardi={name:yardiName(y.property_name),units:yu,id:p.id};});
       }else if(yu){
-        const ref=[p._trepp&&p._trepp.number_of_units,p._costar&&p._costar.number_of_units].map(num).filter(Boolean);
+        const ref=[p._trepp&&p._trepp.number_of_units,p._costar&&((cUse.get(p._costar)||0)<2||yu<(cu||0))&&p._costar.number_of_units].map(num).filter(Boolean);   // a shared sale may confirm a lower count, never a higher one
         const agrees=ref.some(u=>near(yu,u))&&!near(yu,cu);
         // (an address match may override an absurd Trepp count -- 1111 Light St: 6 units on a $25.8M loan;
         // otherwise Yardi's count often covers a whole complex whose other buildings are shown separately)
@@ -1918,8 +1944,13 @@ function propCard(p){
   return `<div class="prop-card${p.id===selectedId?' selected':''}" data-id="${p.id}" onclick="selectProperty('${p.id}')"><div class="pc-top"><div style="flex:1;min-width:0"><div class="pc-address">${name||addr}${units?` <span style="font-weight:400;color:var(--text2);font-size:12px;">· ${Math.round(units)} units</span>`:''}</div><div class="pc-sub">${name?`<span>${addr}${city?', '+city:''}</span>`:city?`<span>${city}</span>`:''}${subtype?`<span>· ${subtype}</span>`:''}<span class="pc-src-badge ${srcCls}">${srcLabel}</span>${hasY?'<span class="pc-src-badge yardi">Yardi</span>':''}${p._hasSF?`<span class="pc-sf-flag">${IC.cloud}SF</span>`:''}</div></div><div class="score-badge ${p._tier}">${p._score}</div></div>${searchHitLine(p)}${chips.length?`<div class="pc-chips">${chips.map(c=>`<span class="pc-chip ${c.cls}">${c.label}</span>`).join('')}</div>`:''}</div>`;
 }
 function buildChips(p){
-  const chips=[];const STALE=-365*24*3600*1000,now=new Date();const t=p._trepp;
-  if(t){if((t.spec_serv_status||'').toLowerCase()==='yes')chips.push({cls:'trepp-distress',label:'Special Servicer'});if((t.reo_date||'')!=='-'&&t.reo_date&&(filingAge(t.reo_date)===null||withinYears(t.reo_date,3)))chips.push({cls:'trepp-distress',label:'REO'});if(dqLevel(t.delinquency_status))chips.push({cls:'trepp-distress',label:`${t.delinquency_status}`});if((t.watchlist_status||'').toLowerCase()==='yes')chips.push({cls:'trepp-distress',label:'Watchlist'});const dscr=parseFloat(t.dscr_noi);if(!isNaN(dscr)&&dscr>0&&dscr<1.25)chips.push({cls:'trepp-distress',label:`DSCR ${dscr.toFixed(2)}`});}
+  const chips=[];const STALE=-365*24*3600*1000,now=new Date();const t=p._trepp&&!p._trepp._released?p._trepp:null;
+  if(t){if((t.spec_serv_status||'').toLowerCase()==='yes')chips.push({cls:'trepp-distress',label:'Special Servicer'});if((t.reo_date||'')!=='-'&&t.reo_date&&(filingAge(t.reo_date)===null||withinYears(t.reo_date,3)))chips.push({cls:'trepp-distress',label:'REO'});if(dqLevel(t.delinquency_status))chips.push({cls:'trepp-distress',label:`${t.delinquency_status}`});if((t.watchlist_status||'').toLowerCase()==='yes')chips.push({cls:'trepp-distress',label:'Watchlist'});
+    treppLoansLive(p).filter(o=>o!==t).forEach(o=>{const has=l=>chips.some(c=>c.label===l);
+      if(String(o.spec_serv_status||'').toLowerCase()==='yes'&&!has('Special Servicer'))chips.push({cls:'trepp-distress',label:'Special Servicer'});
+      if(dqLevel(o.delinquency_status)&&!chips.some(c=>c.label===String(o.delinquency_status)))chips.push({cls:'trepp-distress',label:`${o.delinquency_status}`});
+      if(String(o.watchlist_status||'').toLowerCase()==='yes'&&!has('Watchlist'))chips.push({cls:'trepp-distress',label:'Watchlist'});});
+    const dscr=parseFloat(t.dscr_noi);if(!isNaN(dscr)&&dscr>0&&dscr<1.25)chips.push({cls:'trepp-distress',label:`DSCR ${dscr.toFixed(2)}`});}
   {const yr=yardiRows(p),st=yr.map(y=>String(y.property_special_status||'')).join(', '),has=l=>chips.some(c=>c.label===l);
    if(/notice of acceleration/i.test(st))chips.push({cls:'trepp-distress',label:'Loan Accelerated'});
    if(/\barrears\b/i.test(st))chips.push({cls:'trepp-distress',label:'Loan in Arrears'});
@@ -2020,7 +2051,7 @@ function buildChips(p){
   var API="https://hap-update.mrareshide.workers.dev";
   function auth(){try{return {Authorization:"Bearer "+(localStorage.getItem("hap_session")||"")};}catch(e){return {};}}
   function esc(v){return String(v==null?"":v).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
-  var MK={hampton:"Hampton Roads",dc:"Washington DC",montgomery:"Montgomery",princegeorges:"Prince George's",baltimore:"Baltimore City"};
+  var MK={hampton:"Hampton Roads",dc:"Washington DC",montgomery:"Montgomery",princegeorges:"Prince George's",baltimore:"Baltimore City",nova:"Northern Virginia"};
   var panel=document.createElement("div");panel.id="usePanel";
   panel.innerHTML='<div class="up-card"><button type="button" class="ubtn close" id="useClose">Close</button><h3>Usage &amp; upload history</h3><div class="up-sub">Uploads come from the private data repo; each one can be undone if nothing newer changed its files.</div><h4>Recent uploads</h4><div id="useHist" class="muted">Loading&hellip;</div><h4>Who uses LoanID (last 90 days)</h4><div id="useStats" class="muted">Loading&hellip;</div></div>';
   document.body.appendChild(panel);
@@ -2657,7 +2688,7 @@ function parseFile(buf,fname){
       if(typeof o2.property_address==="string"){o2.property_address=o2.property_address.replace(/\s*\(part of [^)]*\)\s*/gi," ").replace(/\s+/g," ").trim();}
       if(typeof o2.property_address==="string")o2.property_address=stdSuffix(o2.property_address);
       if(isBlank(o2.property_name)&&!isBlank(o2.property_address))o2.property_name=o2.property_address;
-      if(any2)out.push(o2);}
+      if(any2&&!(String(o2.comp_id==null?"":o2.comp_id).trim()==="0"&&isBlank(o2.sale_date)))out.push(o2);}
   }else if(src==="trepp"){
     var names=rows[hdrRow].map(treppCol),skipped={},nSkip=0,rawT=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});
     for(var i3=hdrRow+1;i3<rows.length;i3++){var o3={},any3=false;
@@ -2750,11 +2781,16 @@ function keyTrepp(r){var a=isBlank(r.trepp_real_id)?"":keyPart(r.trepp_real_id);
 function treppFlagDupes(rows){var by={};rows.forEach(function(r){var tid=r.trustee_loan_id==null?"":String(r.trustee_loan_id).trim();if(!tid||NULLS[tid]===1)return;
     var k=keyPart(tid)+"|"+String(r.property_name||"").toLowerCase().replace(/[^a-z0-9]/g,"");(by[k]=by[k]||[]).push(r);});   // same loan, same property, any Real ID
   Object.keys(by).forEach(function(k){var g=by[k];if(g.length<2)return;["watchlist_status","spec_serv_status"].forEach(function(f){
-    if(g.some(function(r){return /^yes$/i.test(String(r[f]||"").trim());}))g.forEach(function(r){r[f]="Yes";});});});}
+    if(g.some(function(r){return /^yes$/i.test(String(r[f]||"").trim());}))g.forEach(function(r){r[f]="Yes";});});});
+  Object.keys(by).forEach(function(k){var g=by[k],deals={};if(g.length<2||!g.every(function(r){return /cre clo/i.test(String(r.source||""));}))return;
+    g.forEach(function(r){var d=String(r.securitization_name_id||"").trim();if(d&&!deals[d])deals[d]=r;});var ds=Object.keys(deals);if(ds.length<2)return;
+    var n=function(v){return parseFloat(String(v==null?"":v).replace(/[,$]/g,""))||0;},cur=0,orig=0;
+    ds.forEach(function(d){cur+=n(deals[d].current_balance);orig=Math.max(orig,n(deals[d].original_balance));});
+    g.forEach(function(r){if(cur>0)r.current_balance=cur;if(orig>0)r.original_balance=orig;});});}
 
 // ID columns stay text even when older rows hold numbers: Trepp's Trustee Loan
 // ID mixes "1720006519" with "BC7467", and a number-only read blanks the latter.
-var NEVER_NUM=['trustee_loan_id','loan_number'];
+var NEVER_NUM=['trustee_loan_id','loan_number','split_orig_trustee_loan_id'];
 function mergeInto(cur,incoming,keyOf,extraNum){
   var numeric=inferNumeric(cur,extraNum);
   NEVER_NUM.forEach(function(k){numeric.delete(k);});
@@ -2903,7 +2939,7 @@ function sfMatchAll(datasets,csvRows){
 // ── Census geocoding for new Trepp rows ──
 function regionState(){
   var r=(window.GS_REGION||"hampton");
-  return ({hampton:"VA",dc:"DC",princegeorges:"MD",montgomery:"MD",baltimore:"MD"})[r]||"VA";
+  return ({hampton:"VA",dc:"DC",princegeorges:"MD",montgomery:"MD",baltimore:"MD",nova:"VA"})[r]||"VA";
 }
 function regionCity(city){
   var c=String(city||"").trim();
@@ -3520,20 +3556,20 @@ function recMorts(p){
 // The property's current loan dates: Trepp when it has one, otherwise the
 // probable senior recorded mortgage (recMorts above).
 function loanDate(p,tk,rk){
-  var t=p._trepp,d=t?parseDay(t[tk],false):null;
+  var t=p._trepp&&!p._trepp._released?p._trepp:null,d=t?parseDay(t[tk],false):null;
   if(okDay(d))return {ms:d,src:"trepp"};
   var sm=recMorts(p).senior;d=sm?sm[rk]:null;
   return okDay(d)?{ms:d,src:"reonomy"}:null;
 }
 function loanMat(p){return loanDate(p,"maturity_date","mat");}
 function loanOrig(p){return loanDate(p,"origination_date","rec");}
-window.loanMat=loanMat;window.loanOrig=loanOrig;window.recMorts=recMorts;
+window.loanMat=loanMat;window.loanOrig=loanOrig;window.recMorts=recMorts;window.SUBSIDY_LENDER=SUBSIDY_LENDER;   // scoreProperty's small-public-loan rule (v71)
 // Assumable: securitized agency or CMBS loan that has not matured. Assumption
 // needs lender approval; CRE CLO bridge debt and TreppCRE property records
 // (no loan) are left out.
 var ASSUME_SRC=/fannie|freddie|fha|ginnie|cmbs/i;
 function isAssumable(p){
-  var t=p._trepp;if(!t)return false;
+  var t=p._trepp;if(!t||t._released)return false;
   var src=String(t.source||"");
   if(!ASSUME_SRC.test(src)||/clo|trepp ?cre/i.test(src))return false;
   var m=parseDay(t.maturity_date,false);
@@ -3603,8 +3639,8 @@ window.quadOf=quadOf;
 // "< 1 Month" and grace-period rows are not distress.
 var DQ_BAD=/^(30 days|60 days|90\+ days|foreclosure|reo|nonperf mat balloon)$/i;
 function isDistressed(p){
-  var t=p._trepp;
-  if(t){
+  var L=treppLoansLive(p);   // the scored loan and the property's other live loans (v71)
+  for(var i=0;i<L.length;i++){var t=L[i];
     if(String(t.spec_serv_status||"").toLowerCase()==="yes")return true;
     if(t.reo_date&&t.reo_date!=="-"&&(filingAge(t.reo_date)===null||withinYears(t.reo_date,3)))return true;
     if(DQ_BAD.test(String(t.delinquency_status||"").trim()))return true;
@@ -3882,7 +3918,10 @@ var REGIONS=[
   {id:"montgomery",name:"Montgomery County",meta:"Silver Spring \u00b7 Bethesda \u00b7 +4",ready:true,
    center:[39.1439,-77.2080],zoom:9,view:{center:[39.1439,-77.2080],zoom:10}},
   {id:"baltimore",name:"Baltimore City",meta:"Downtown \u00b7 Mount Vernon \u00b7 Canton \u00b7 +6",ready:true,
-   center:[39.2992,-76.6094],zoom:11,view:{center:[39.3000,-76.6120],zoom:12}}
+   center:[39.2992,-76.6094],zoom:11,view:{center:[39.3000,-76.6120],zoom:12}},
+  {id:"nova",name:"Northern Virginia",meta:"Arlington \u00b7 Alexandria \u00b7 Fairfax \u00b7 +13",ready:true,
+   center:[38.854,-77.788],zoom:8,view:{center:[38.850,-77.500],zoom:10},
+   labelAt:[38.700,-77.900]}
 ];
 // Fallback shapes if regions.geojson is missing (rough, replaced once built).
 var FALLBACK={type:"FeatureCollection",features:[
@@ -3895,7 +3934,14 @@ var FALLBACK={type:"FeatureCollection",features:[
  {type:"Feature",properties:{region:"montgomery"},geometry:{type:"Polygon",coordinates:[[
    [-77.5275,39.3535],[-76.8885,39.3535],[-76.8885,38.9343],[-77.5275,38.9343],[-77.5275,39.3535]]]}},
  {type:"Feature",properties:{region:"baltimore"},geometry:{type:"Polygon",coordinates:[[
-   [-76.7113,39.3720],[-76.5297,39.3720],[-76.5297,39.1972],[-76.7113,39.1972],[-76.7113,39.3720]]]}}
+   [-76.7113,39.3720],[-76.5297,39.3720],[-76.5297,39.1972],[-76.7113,39.1972],[-76.7113,39.3720]]]}},
+ {type:"Feature",properties:{region:"nova"},geometry:{type:"Polygon",coordinates:[[
+   [-77.327,38.244],[-77.605,38.335],[-77.634,38.41],[-77.755,38.429],[-77.877,38.585],[-77.892,38.681],[-78.015,38.725],
+   [-78.026,38.796],[-78.124,38.865],[-78.253,38.757],[-78.395,38.823],[-78.3,38.944],[-78.335,38.949],[-78.335,39.101],
+   [-78.42,39.085],[-78.454,39.028],[-78.544,39.057],[-78.404,39.167],[-78.439,39.198],[-78.339,39.349],[-78.347,39.466],
+   [-77.828,39.132],[-77.731,39.316],[-77.566,39.306],[-77.458,39.225],[-77.52,39.121],[-77.248,39.027],[-77.245,38.983],
+   [-77.147,38.964],[-77.04,38.871],[-77.044,38.718],[-77.246,38.593],[-77.311,38.494],[-77.287,38.349],[-77.33,38.334],
+   [-77.327,38.244]]]}}
 ]};
 
 var lmap=null,groups={},entered=false,entGen=0;
@@ -4149,7 +4195,7 @@ else init();
 // so copying it, or the Copy link buttons, gives a link that reopens the same
 // market, property and filters for any signed-in colleague.
 (function(){
-  var MK={hampton:"Hampton Roads",dc:"Washington DC",montgomery:"Montgomery",princegeorges:"Prince George's",baltimore:"Baltimore City"};
+  var MK={hampton:"Hampton Roads",dc:"Washington DC",montgomery:"Montgomery",princegeorges:"Prince George's",baltimore:"Baltimore City",nova:"Northern Virginia"};
   function b64e(s){return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
   function b64d(s){s=String(s).replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";return decodeURIComponent(escape(atob(s)));}
   function esc(v){return String(v==null?"":v).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
@@ -4419,7 +4465,7 @@ else init();
 // county outline, within ~100 ft of TIGER), drawn under the property dots
 // and redrawn whenever a market finishes loading.
 (function(){
-  var OUTLINED={montgomery:1,princegeorges:1,baltimore:1},layer=null,gj=null,tries=0;
+  var OUTLINED={montgomery:1,princegeorges:1,baltimore:1,nova:1},layer=null,gj=null,tries=0;
   function shapes(){
     return gj?Promise.resolve(gj):fetch("regions.geojson").then(function(r){return r.ok?r.json():null;})
       .then(function(j){gj=j;return j;}).catch(function(){return null;});
