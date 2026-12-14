@@ -421,6 +421,8 @@ header{position:fixed;top:0;left:0;right:0;height:var(--header);background:var(-
 .q-t{flex:1}
 .q-n{font-size:12px;color:var(--text3);font-variant-numeric:tabular-nums}
 .q-opt.q-zero{opacity:.45}
+.q-list{max-height:330px;overflow-y:auto;margin:0 -8px;padding:0 8px}
+.tip-dist{color:#ffb4ab;font-weight:500}
 #fb_distress .fb-box{width:13px;height:13px;border:1.5px solid currentColor;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;line-height:1}
 #fb_distress.on{border-color:var(--red);background:rgba(217,48,37,.08);color:var(--red)}
 #fb_distress.on .fb-box::after{content:"\2713";font-weight:700}
@@ -572,7 +574,7 @@ body.dots-off #map .leaflet-control-zoom{opacity:0;transition:none}
     <div class="ag-foot">One sign-in covers LoanID, GreyHub and the PBS8 database.</div>
   </div>
 </div>
-<div id="verBadge">v71</div>
+<div id="verBadge">v72</div>
 <div id="landing">
   <div id="landingMap"></div>
   <div class="lp-scrim"></div>
@@ -630,6 +632,28 @@ body.dots-off #map .leaflet-control-zoom{opacity:0;transition:none}
         <label class="q-opt" data-q="SE"><input type="checkbox" value="SE"><span class="q-t">Southeast (SE)</span><span class="q-n">0</span></label>
         <label class="q-opt" data-q="SW"><input type="checkbox" value="SW"><span class="q-t">Southwest (SW)</span><span class="q-n">0</span></label>
       <div class="fp-foot"><button type="button" class="fp-link" id="fb_quad_all">Select all</button><button type="button" class="fp-link fp-clear">Clear</button><button type="button" class="fp-done">Done</button></div></div>
+  </div>
+  <div class="fp" id="fb_county_group" style="display:none"><button type="button" class="fp-btn" aria-expanded="false">County<span class="fp-val"></span><span class="fp-car"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+    <div class="fp-pop" style="width:280px"><div class="fp-h">County</div><p class="fp-d">Counties and independent cities, read from each property's map pin. Tick one or more. Counts reflect your other filters.</p>
+        <div class="q-list">
+          <label class="q-opt" data-c="Alexandria city"><input type="checkbox" value="Alexandria city"><span class="q-t">Alexandria (city)</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Arlington County"><input type="checkbox" value="Arlington County"><span class="q-t">Arlington County</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Clarke County"><input type="checkbox" value="Clarke County"><span class="q-t">Clarke County</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Fairfax city"><input type="checkbox" value="Fairfax city"><span class="q-t">Fairfax (city)</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Fairfax County"><input type="checkbox" value="Fairfax County"><span class="q-t">Fairfax County</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Falls Church city"><input type="checkbox" value="Falls Church city"><span class="q-t">Falls Church (city)</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Fauquier County"><input type="checkbox" value="Fauquier County"><span class="q-t">Fauquier County</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Frederick County"><input type="checkbox" value="Frederick County"><span class="q-t">Frederick County</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Fredericksburg city"><input type="checkbox" value="Fredericksburg city"><span class="q-t">Fredericksburg (city)</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Loudoun County"><input type="checkbox" value="Loudoun County"><span class="q-t">Loudoun County</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Manassas city"><input type="checkbox" value="Manassas city"><span class="q-t">Manassas (city)</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Manassas Park city"><input type="checkbox" value="Manassas Park city"><span class="q-t">Manassas Park (city)</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Prince William County"><input type="checkbox" value="Prince William County"><span class="q-t">Prince William County</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Stafford County"><input type="checkbox" value="Stafford County"><span class="q-t">Stafford County</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Warren County"><input type="checkbox" value="Warren County"><span class="q-t">Warren County</span><span class="q-n">0</span></label>
+          <label class="q-opt" data-c="Winchester city"><input type="checkbox" value="Winchester city"><span class="q-t">Winchester (city)</span><span class="q-n">0</span></label>
+        </div>
+      <div class="fp-foot"><button type="button" class="fp-link" id="fb_county_all">Select all</button><button type="button" class="fp-link fp-clear">Clear</button><button type="button" class="fp-done">Done</button></div></div>
   </div>
   <div class="fp" id="fp_units"><button type="button" class="fp-btn" aria-expanded="false">Units<span class="fp-val"></span><span class="fp-car"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
     <div class="fp-pop"><div class="fp-h">Units</div>
@@ -1787,7 +1811,10 @@ async function loadData(){
   {const ll=document.getElementById('loadingList');if(ll)ll.style.display='none';}  // gone if a filter was touched mid-load
   initMap();
   setTimeout(function(){healMissingCoords().catch(function(){});},800);
-  {const qg=document.getElementById('fb_quad_group'),isDC=window.GS_REGION==='dc';if(qg){qg.style.display=isDC?'':'none';if(!isDC&&window.resetQuad)resetQuad();}if(window.syncFilterBar)syncFilterBar();}
+  {const qg=document.getElementById('fb_quad_group'),isDC=window.GS_REGION==='dc';if(qg){qg.style.display=isDC?'':'none';if(!isDC&&window.resetQuad)resetQuad();}
+   const cg=document.getElementById('fb_county_group'),isNova=window.GS_REGION==='nova';if(cg){cg.style.display=isNova?'':'none';if(!isNova&&window.resetCounty)resetCounty();}
+   if(isNova&&window.loadCounties)loadCounties();
+   if(window.syncFilterBar)syncFilterBar();}
   applyFilters();
   try{window.dispatchEvent(new Event('lid:loaded'));}catch(e){}   // shared links wait for this
   // geocodeTreppOnly();  // disabled — coordinates now baked into data_trepp.json
@@ -2309,7 +2336,11 @@ function renderMap(force){
     const addr=p.address_line_1||p.address||p._trepp?.address||p._trepp?.property_name||'';
     const srcTag=p._trepp?'⬡ Trepp':'';
     const nm=bldgName(p);
-    m.bindTooltip(`<b>${nm||addr}</b>${nm?'<br>'+addr:''}<br>Score: ${p._score} · ${p._tier}${srcTag?' · '+srcTag:''}`,{direction:'top',offset:[0,-6]});
+    m.bindTooltip(()=>{
+      const u=parseFloat(p.total_units||p._trepp?.number_of_units||p._costar?.number_of_units||'');
+      const flags=buildChips(p).filter(c=>c.cls==='distress'||c.cls==='trepp-distress').map(c=>c.label);
+      return `<b>${nm||addr}</b>${nm?'<br>'+addr:''}<br>${u>0?Math.round(u).toLocaleString()+' units · ':''}Score: ${p._score} · ${p._tier}${srcTag?' · '+srcTag:''}${flags.length?'<br><span class="tip-dist">'+flags.join(' · ')+'</span>':''}`;
+    },{direction:'top',offset:[0,-6]});
     m.on('mouseover',function(){if(_openTip&&_openTip!==m)_openTip.closeTooltip();_openTip=m;if(p.id!==selectedId)m.setRadius(7);});
     m.on('mouseout',function(){if(p.id!==selectedId)m.setRadius(5);});
     m.on('click',()=>{if(map.pm&&map.pm.globalDrawModeEnabled())return;selectProperty(p.id,true);});
@@ -3663,6 +3694,36 @@ function yardiPicks(sel){return [].slice.call(document.querySelectorAll(sel)).fi
 function quadBoxes(){return [].slice.call(document.querySelectorAll("#fb_quad_group input[type=checkbox]"));}
 function quadSel(){return quadBoxes().filter(function(c){return c.checked;}).map(function(c){return c.value;});}
 window.resetQuad=function(){quadBoxes().forEach(function(c){c.checked=false;});};
+function countyBoxes(){return [].slice.call(document.querySelectorAll("#fb_county_group input[type=checkbox]"));}
+function countySel(){return countyBoxes().filter(function(c){return c.checked;}).map(function(c){return c.value;});}
+window.resetCounty=function(){countyBoxes().forEach(function(c){c.checked=false;});};
+var CTY=null,ctyLoading=false;
+window.loadCounties=function(){
+  if(CTY||ctyLoading)return;ctyLoading=true;
+  fetch("nova_counties.geojson").then(function(r){return r.ok?r.json():null;}).then(function(j){
+    if(!j)return;CTY=(j.features||[]).map(function(f){var g=f.geometry;return {n:f.properties.name,polys:g.type==="MultiPolygon"?g.coordinates:[g.coordinates]};});
+    refilter();
+  }).catch(function(){}).then(function(){ctyLoading=false;});
+};
+function ctyRing(x,y,r){var c=false;for(var i=0,j=r.length-1;i<r.length;j=i++){var xi=r[i][0],yi=r[i][1],xj=r[j][0],yj=r[j][1];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c;}return c;}
+var TREPP_CTY={"alexandria city":"Alexandria city","fairfax city":"Fairfax city","falls church city":"Falls Church city","fredericksburg city":"Fredericksburg city",
+  "winchester city":"Winchester city","winchester":"Winchester city","manassas":"Manassas city","manassas city":"Manassas city","manassas park":"Manassas Park city","manassas park city":"Manassas Park city"};
+function countyOf(p){
+  if(p._county!==undefined)return p._county;
+  var lat=parseFloat(p.latitude),lng=parseFloat(p.longitude);
+  if(!isNaN(lat)&&!isNaN(lng)){
+    if(!CTY)return null;   // outlines still loading: not cached
+    var hit=null,best=null,bd=Infinity;
+    CTY.forEach(function(c){c.polys.forEach(function(rs){
+      if(!hit&&ctyRing(lng,lat,rs[0])&&!rs.slice(1).some(function(h){return ctyRing(lng,lat,h);}))hit=c.n;
+      rs[0].forEach(function(q){var d=(q[0]-lng)*(q[0]-lng)+(q[1]-lat)*(q[1]-lat);if(d<bd){bd=d;best=c.n;}});});});
+    return (p._county=hit||best);
+  }
+  var tc=String((p._trepp&&p._trepp.county)||"").trim().toLowerCase();
+  // (not cached: the property may get a pin later, from healMissingCoords)
+  return tc?(TREPP_CTY[tc]||(tc.replace(/\b\w/g,function(a){return a.toUpperCase();})+" County")):null;
+}
+window.countyOf=countyOf;
 function setv(id){var e=document.getElementById(id);if(e)e.value="";}
 function clr(k){setv("fb_"+k+"_min");setv("fb_"+k+"_max");}
 function fmtN(n){return Math.round(n).toLocaleString();}
@@ -3694,6 +3755,8 @@ var FILTERS=[
    return ks.length>3?ks.length+" quarters":ks.map(tlLabel).join(", ");},clear:function(){matQ.clear();}},
  {el:"",label:"Map",val:function(){return window.geoLabel?geoLabel():"";},clear:function(){if(window.clearGeo)clearGeo(false);}},
  {el:"fb_quad_group",label:"Quadrant",val:function(){var q=quadSel();return window.GS_REGION==="dc"&&q.length?q.join(", "):"";},clear:function(){resetQuad();}},
+ {el:"fb_county_group",label:"County",val:function(){var c=countySel();if(window.GS_REGION!=="nova"||!c.length)return "";
+   return c.length>2?c.length+" counties":c.map(function(n){return n.replace(/ County$/,"").replace(/ city$/," (city)");}).join(", ");},clear:function(){resetCounty();}},
  {el:"fp_units",label:"Units",val:function(){return rngText("units",fmtN);},clear:function(){clr("units");}},
  {el:"fp_year",label:"Built",val:function(){var v=rngText("year",fmtYr);return v&&document.getElementById("fb_year_unknown").checked?v+" + unknown":v;},clear:function(){clr("year");document.getElementById("fb_year_unknown").checked=false;}},
  {el:"fp_sold",label:"Last sold",val:function(){var y=parseNumInput("fb_sold_after");return y===null?"":"since "+fmtYr(y)+(document.getElementById("fb_sold_nodate").checked?" + no sale date":"");},clear:function(){setv("fb_sold_after");document.getElementById("fb_sold_nodate").checked=false;}},
@@ -3828,15 +3891,20 @@ window.syncFilterUI=syncFilterUI;window.applyRangeFilters=function(data){
   var qs=window.GS_REGION==="dc"?quadSel():[];
   var inQuad=function(p){return !qs.length||qs.indexOf(quadOf(p))>=0;};
   var inTL=function(p){return !matQ.size||matQ.has(tlKeyOf(p,bset));};
-  var qc={NW:0,NE:0,SE:0,SW:0},tc={};
+  if(window.GS_REGION==="nova"&&!CTY)loadCounties();   // retried if the first download failed
+  var cs=window.GS_REGION==="nova"?countySel():[];
+  var inCty=function(p){return !cs.length||cs.indexOf(countyOf(p))>=0;};
+  var qc={NW:0,NE:0,SE:0,SW:0},tc={},cc={};
   data.forEach(function(p){
-    var a=inQuad(p),b=inTL(p);
+    var a=inQuad(p)&&inCty(p),b=inTL(p);
     if(b&&window.GS_REGION==="dc"){var q=quadOf(p);if(q in qc)qc[q]++;}
+    if(b&&window.GS_REGION==="nova"){var cn=countyOf(p);if(cn)cc[cn]=(cc[cn]||0)+1;}
     if(a){var k=tlKeyOf(p,bset);if(k)tc[k]=(tc[k]||0)+1;}
   });
-  data=data.filter(function(p){return inQuad(p)&&inTL(p);});
+  data=data.filter(function(p){return inQuad(p)&&inCty(p)&&inTL(p);});
   renderTL(tc,B);
   document.querySelectorAll("#fb_quad_group .q-opt").forEach(function(o){var n=qc[o.dataset.q];o.querySelector(".q-n").textContent=n.toLocaleString();o.classList.toggle("q-zero",n===0);});
+  document.querySelectorAll("#fb_county_group .q-opt").forEach(function(o){var n=cc[o.dataset.c]||0;o.querySelector(".q-n").textContent=n.toLocaleString();o.classList.toggle("q-zero",n===0);});
   syncFilterUI();
   return data;
 };
@@ -3846,6 +3914,7 @@ window.fbClear=function(){
   distressOn=false;matQ.clear();searchQ="";{var si=document.getElementById("searchInput");if(si)si.value="";}closePops();if(window.clearGeo)clearGeo(false);refilter();
 };
 document.getElementById("fb_distress").addEventListener("click",function(){distressOn=!distressOn;refilter();});
+document.getElementById("fb_county_all").addEventListener("click",function(){var b=countyBoxes(),all=b.every(function(c){return c.checked;});b.forEach(function(c){c.checked=!all;});refilter();});
 document.getElementById("fb_quad_all").addEventListener("click",function(){var b=quadBoxes(),all=b.every(function(c){return c.checked;});b.forEach(function(c){c.checked=!all;});refilter();});
 document.getElementById("fChips").addEventListener("click",function(e){var b=e.target.closest("button[data-fi]");if(!b)return;FILTERS[+b.dataset.fi].clear();refilter();});
 // Pill popovers: one open at a time; click outside, Esc, Enter or Done closes.
