@@ -572,7 +572,7 @@ body.dots-off #map .leaflet-control-zoom{opacity:0;transition:none}
     <div class="ag-foot">One sign-in covers LoanID, GreyHub and the PBS8 database.</div>
   </div>
 </div>
-<div id="verBadge">v68</div>
+<div id="verBadge">v69</div>
 <div id="landing">
   <div id="landingMap"></div>
   <div class="lp-scrim"></div>
@@ -679,7 +679,7 @@ body.dots-off #map .leaflet-control-zoom{opacity:0;transition:none}
       <div class="fp-foot"><button type="button" class="fp-link fp-clear">Clear</button><button type="button" class="fp-done">Done</button></div></div>
   </div>
   <button type="button" class="fp-btn" id="fb_distress" aria-pressed="false" title="Trepp loan 30+ days late, in foreclosure, REO, a non-performing matured balloon, or with the special servicer; or a Reonomy preforeclosure filing; or a DC substitute trustee appointment in the last 3 years."><span class="fb-box"></span>Distressed</button>
-  <label class="fp-btn" id="fb_rod" style="display:none" title="DC Recorder of Deeds: an appointment of substitute trustee (the step before a foreclosure sale) recorded within this many days">Sub. Trustee within<input id="fb_rod_days" placeholder="#" autocomplete="off" inputmode="numeric">days</label>
+  <label class="fp-btn" id="fb_rod" style="display:none" title="Land records (DC Recorder of Deeds, Montgomery County land records): an appointment of substitute trustee (the step before a foreclosure sale) recorded within this many days">Sub. Trustee within<input id="fb_rod_days" placeholder="#" autocomplete="off" inputmode="numeric">days</label>
   <div class="fp" id="fp_more"><button type="button" class="fp-btn" aria-expanded="false">More Filters<span class="fb-cnt" id="fbMoreCnt"></span><span class="fp-car"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
     <div class="fp-pop" style="width:300px">
       <div class="fp-sec"><div class="fp-h">Sale Price</div><p class="fp-d">Most recent sale: the CoStar comp when one matched, otherwise the Reonomy recorded sale.</p><div class="fp-row"><input id="fb_price_min" placeholder="Min" autocomplete="off"><span class="fbdash">&ndash;</span><input id="fb_price_max" placeholder="Max" autocomplete="off"></div></div>
@@ -858,6 +858,8 @@ function yardiRows(p){return p._yardiAll||(p._yardi?[p._yardi]:[]);}
 const YR_MS=365.25*864e5;
 // lot statuses (rod/status.json, read from the land records) that end a foreclosure: shown, not scored
 const ROD_RESOLVED={paid_off:'loan later paid off',cancelled:'foreclosure cancelled',not_foreclosure:'not a foreclosure'};
+// which land-record office the market's recorder file comes from (dc: rod/ pipeline; montgomery: rod_md/, v69)
+const rodSrc=()=>window.GS_REGION==='montgomery'?'Montgomery County land records':'DC Recorder of Deeds';
 function filingAge(v){const d=parseD(v);return d?(Date.now()-d.getTime())/YR_MS:null;}
 function filingWeight(v){const a=filingAge(v);if(a===null)return null;return a<=0.5?1:a<=1?0.6:a<=2?0.25:0;}
 function withinYears(v,n){const a=filingAge(v);return a!==null&&a<=n;}
@@ -946,9 +948,9 @@ function scoreProperty(p){
   // filing; a filing older than a recorded cancellation counts half.
   {const rf=p._rod||[],cancel=rf.filter(f=>f.code==='NOTF').map(f=>String(f.recorded)).sort().pop()||'';
    // a trust assignment (the loan sold or transferred) is distress too (Mason, 2026-11-10)
-   const BASE={APPT:100,FOR:100,FORE:100,FORA:90,FORM:70,TSTD:100,ASST:70};
+   const BASE={APPT:100,FOR:100,FORE:100,FORA:90,FORM:70,TSTD:100,ASST:70,LISP:60};   // LISP: Maryland lis pendens (v69)
    const sale=rf.map(f=>f.saleDate).filter(d=>d&&d>=new Date().toISOString().slice(0,10)).sort()[0];
-   if(sale)dSignals.push({s:100,label:`${IC.alert}Foreclosure sale scheduled ${fmtDate(sale)} (DC Recorder of Deeds)`});
+   if(sale)dSignals.push({s:100,label:`${IC.alert}Foreclosure sale scheduled ${fmtDate(sale)} (${rodSrc()})`});
    rf.forEach(f=>{
      if(f.code==='NOTF'){dSignals.push({s:0,label:`Foreclosure cancelled: notice of cancellation recorded ${fmtDate(f.recorded)}`});return;}
      if(ROD_RESOLVED[f.lotStatus]){dSignals.push({s:0,label:`${f.type||'Foreclosure filing'} — recorded ${fmtDate(f.recorded)} (${ROD_RESOLVED[f.lotStatus]}: not scored)`});return;}
@@ -1006,7 +1008,7 @@ function scoreProperty(p){
   const maxMkt=Math.max(...mSignals.map(m=>m.s),0);
   mSignals.forEach(m=>details.push({cat:'Market',label:m.label,trepp:!!m.trepp}));
   if(maxMkt>0)catScores.marketSignals=maxMkt;
-  const sources=[];if(p._hasCostar)sources.push(`CoStar (${p._matchMethod})`);if(t)sources.push('Trepp');if(y)sources.push(`Yardi (${p._yardiMatch||'matched'})`);if(p._rod&&p._rod.length)sources.push(p._source==='rod'?'DC Recorder of Deeds and tax roll (not in Reonomy)':'DC Recorder of Deeds');
+  const sources=[];if(p._hasCostar)sources.push(`CoStar (${p._matchMethod})`);if(t)sources.push('Trepp');if(y)sources.push(`Yardi (${p._yardiMatch||'matched'})`);if(p._rod&&p._rod.length)sources.push(p._source==='rod'?rodSrc()+' and tax roll (not in '+(window.GS_REGION==='montgomery'?'Trepp, CoStar or Yardi':'Reonomy')+')':rodSrc());
   details.push({cat:'Market',label:sources.length?`Data sources: ${sources.join(', ')}`:'Data source: Reonomy only'});
   // WEIGHTED FINAL — pressure-gated
   const w=getWeights();
@@ -1694,7 +1696,10 @@ async function loadData(){
       return m[1]==='PAR'?`PAR${m[2]}-${m[3]}`:`${m[1]}${/^[A-Z]/.test(m[2])?m[2].replace(/0+$/,''):''}-${m[3]}`;};
     const street=a=>String(a||'').replace(/\s+WASHINGTON\s+DC\s+\d{5}(-\d{4})?\s*$/i,'').replace(/\s*#\s*\S+$/,'').trim();   // tax roll adds the unit ("# 501")
     const byKey=new Map(),byAddr=new Map();
-    allData.forEach(p=>{const k=apnKey(p.apn);if(k){let l=byKey.get(k);if(!l)byKey.set(k,l=[]);l.push(p);}
+    // Montgomery (v69): lots are SDAT tax accounts "DD-AAAAAAAA", the same id as Trepp's assessor_parcel_num and CoStar's parcel number
+    const acctKey=a=>{const m=/^\s*(\d{2})-?(\d{8})\s*$/.exec(String(a||''));return m?`${m[1]}-${m[2]}`:null;};
+    allData.forEach(p=>{const ks=new Set([apnKey(p.apn),acctKey(p.apn),acctKey(p._trepp&&p._trepp.assessor_parcel_num),acctKey(p._costar&&p._costar.parcel_number_1_min),acctKey(p._costar&&p._costar.parcel_number_2_max)].filter(Boolean));
+      ks.forEach(k=>{let l=byKey.get(k);if(!l)byKey.set(k,l=[]);if(!l.includes(p))l.push(p);});
       [p.address_line_1,p._trepp&&p._trepp.address,p._costar&&p._costar.property_address].forEach(a=>{const n=normalizeAddr(street(a));if(n&&!byAddr.has(n))byAddr.set(n,p);});});
     const touched=new Set(),orphans=[];
     rodArr.forEach(L=>{
@@ -1709,9 +1714,10 @@ async function loadData(){
     rodMatchCount=touched.size;
     const tc=v=>String(v||'').toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/\b(Nw|Ne|Sw|Se)\b/g,m=>m.toUpperCase());
     orphans.forEach(x=>{
-      const k=x.key,st=tc(street(x.address))||`Square ${k}`,zip=(/(\d{5})(-\d{4})?\s*$/.exec(x.address||'')||[])[1]||null;
-      const pseudo={id:`rod_${k}`,address_line_1:st,address_city:'Washington',address_state:'DC',address_postal_code:zip,
-        address_full:[st,'Washington','DC'].join(', '),property_type:'Multifamily',property_subtype:x.use||null,
+      const k=x.key,st=tc(street(x.address))||(x.state==='MD'?`Tax account ${k}`:`Square ${k}`),zip=(/(\d{5})(-\d{4})?\s*$/.exec(x.address||'')||[])[1]||null;
+      const city=x.city||'Washington',state=x.state||'DC',zip2=zip||x.zip||null;
+      const pseudo={id:`rod_${k}`,address_line_1:st,address_city:city,address_state:state,address_postal_code:zip2,
+        address_full:[st,city,state].join(', '),property_type:'Multifamily',property_subtype:x.use||null,
         total_units:x.units||null,year_built:x.year_built||null,reported_owner_name:x.owner||null,
         latitude:x.lat==null?null:x.lat,longitude:x.lon==null?null:x.lon,
         _trepp:null,_costar:null,_hasCostar:false,_matchMethod:null,_source:'rod',_rodKey:k,_rodLots:[x]};
@@ -2319,7 +2325,7 @@ function buildDetailGrid(p){
   const sec=(title,cls,rows)=>{const f=rows.filter(r=>r&&r[1]!=null&&r[1]!==''&&r[1]!==undefined);if(!f.length)return '';return `<div class="dg-section-head ${cls}">${title}</div>`+f.map(([lbl,val,full,valCls])=>`<div class="dg-item${full?' full':''}"><div class="dg-label">${lbl}</div><div class="dg-val${valCls?' '+valCls:''}">${val}</div></div>`).join('');};
   const dscr=t?parseFloat(t.dscr_noi):null,ltv=t?parseFloat(t.ltv):null;
   const dscrCls=dscr?dscr<1.0?'warn':dscr<1.25?'caution':'ok':null;const ltvCls=ltv?ltv>90?'warn':ltv>80?'caution':'ok':null;
-  const grid=sec('Property','reonomy',[['Address',p.address_full||p.address_line_1,true],['Type',p.property_type],['Subtype',p.property_subtype],['Year Built',p.year_built?Math.round(p.year_built):null],['Year Renovated',p.year_renovated?Math.round(p.year_renovated):null],['Units',p._units_from?`${p.total_units} (Yardi; ${p._units_from.wasSrc}: ${p._units_from.was||'?'})`:(p.total_units||t?.number_of_units)&&p._reonomy_units!==undefined&&String(p._reonomy_units)!==String(p.total_units)?`${p.total_units} (Trepp; Reonomy parcel: ${p._reonomy_units||'?'})`:p.total_units||t?.number_of_units],['Bldg SF',p.gross_building_area?Math.round(p.gross_building_area).toLocaleString()+' SF':null],window.GS_REGION==='dc'?['Tax parcel (SSL)',sslLabel(p)]:['APN',p.apn],['Owner',p.reported_owner_name,true],['Owner Mailing',p.reported_mailing_address_full,true]])+
+  const grid=sec('Property','reonomy',[['Address',p.address_full||p.address_line_1,true],['Type',p.property_type],['Subtype',p.property_subtype],['Year Built',p.year_built?Math.round(p.year_built):null],['Year Renovated',p.year_renovated?Math.round(p.year_renovated):null],['Units',p._units_from?`${p.total_units} (Yardi; ${p._units_from.wasSrc}: ${p._units_from.was||'?'})`:(p.total_units||t?.number_of_units)&&p._reonomy_units!==undefined&&String(p._reonomy_units)!==String(p.total_units)?`${p.total_units} (Trepp; Reonomy parcel: ${p._reonomy_units||'?'})`:p.total_units||t?.number_of_units],['Bldg SF',p.gross_building_area?Math.round(p.gross_building_area).toLocaleString()+' SF':null],window.GS_REGION==='dc'?['Tax parcel (SSL)',sslLabel(p)]:window.GS_REGION==='montgomery'?['Tax account (SDAT)',p.apn||(p._trepp&&p._trepp.assessor_parcel_num)||(p._costar&&p._costar.parcel_number_1_min)||p._rodKey||((p._rodLots||[])[0]||{}).key||null]:['APN',p.apn],['Owner',p.reported_owner_name,true],['Owner Mailing',p.reported_mailing_address_full,true]])+
   sec('Sale Data','sale',[['Sale Price',fmtMoney(p.sale_amount)],['Sale Date',fmtDate(p.sale_recorded_date)],['Price/SF',p.sales_price_per_sf?`$${parseFloat(p.sales_price_per_sf).toFixed(2)}`:null],['Price/Unit',fmtMoney(p.price_per_unit)],['Source',p._hasCostar?`CoStar (${p._matchMethod})`:'Reonomy'],p._hasCostar?['Prior Sale (Reo)',fmtMoney(p._reonomy_sale_amount)]:null])+
   (t?sec('Trepp Loan Data','trepp',[['Property Name',t.property_name,true],['Loan Name',t.loan_name,true],['Source',t.source],['Matched by',p._treppMatch],['Assumable',window.isAssumable&&isAssumable(p)?'Yes, '+t.source+' loan (lender approval required)':null],['Originator',t.originator],['Origination Date',fmtDate(t.origination_date)],['Current Balance',fmtMoney(t.current_balance)],['Original Balance',fmtMoney(t.original_balance)],['Loan Rate',t.loan_rate?t.loan_rate+'%':null],['Rate Type',t.rate_type],['Amortization',t.amortization_type],['Loan Purpose',t.loan_purpose],['Maturity Date',fmtDate(t.maturity_date)],['UW Maturity',fmtDate(t.uw_maturity_date)],['Remaining Term',t.remaining_term?t.remaining_term+' months':null],['Periods Past Mat.',t.periods_past_maturity>0?t.periods_past_maturity:null],['DSCR (NOI)',dscr?dscr.toFixed(2):null,false,dscrCls],['DSCR (NCF)',t.dscr_ncf?parseFloat(t.dscr_ncf).toFixed(2):null],['LTV',ltv?ltv.toFixed(1)+'%':null,false,ltvCls],['Debt Yield (NOI)',t.debt_yield_noi?parseFloat(t.debt_yield_noi).toFixed(2)+'%':null],['Occupancy',t.occupancy_pct?parseFloat(t.occupancy_pct).toFixed(1)+'%':null],['Delinquency',t.delinquency_status&&t.delinquency_status!=='-'?t.delinquency_status:null,false,t&&dqLevel(t.delinquency_status)?'warn':null],['Watchlist',t.watchlist_status&&t.watchlist_status!=='-'?t.watchlist_status:null,false,t?.watchlist_status?.toLowerCase()==='yes'?'caution':null],['Special Servicer',t.spec_serv_status&&t.spec_serv_status!=='-'?t.spec_serv_status:null,false,t?.spec_serv_status?.toLowerCase()==='yes'?'warn':null],['Spec. Serv. Name',t.special_servicer&&t.special_servicer!=='-'?t.special_servicer:null,true],['Transfer Reason',t.special_servicer_transfer_reason&&t.special_servicer_transfer_reason!=='-'?t.special_servicer_transfer_reason:null,true],['Modified',t.modified_loan&&t.modified_loan!=='-'?t.modified_loan:null],['Mod. Type',t.modification_type_servicer&&t.modification_type_servicer!=='-'?t.modification_type_servicer:null,true],['Extension Type',t.extension_type&&t.extension_type!=='-'?t.extension_type:null],['Rem. Extension Periods',t.remaining_extension_option_periods>0?t.remaining_extension_option_periods:null],['NOI',fmtMoney(t.noi)],['NCF',fmtMoney(t.ncf)],['Revenues',fmtMoney(t.revenues)],['Property Appraisal',fmtMoney(t.property_appraisal_value)],['Owner 1',t.owner_1_name&&t.owner_1_name!=='-'?t.owner_1_name:null,true],['Owner 1 Phone',t.owner_1_phone&&t.owner_1_phone!=='-'?t.owner_1_phone:null],['Owner 1 Email',t.owner_1_email&&t.owner_1_email!=='-'?t.owner_1_email:null,true],['Bankruptcy Date',t.bankruptcy_date&&t.bankruptcy_date!=='-'?fmtDate(t.bankruptcy_date):null,false,'warn'],['REO Date',t.reo_date&&t.reo_date!=='-'?fmtDate(t.reo_date):null,false,'warn']]):'<div style="padding:10px 0;font-size:12px;color:var(--text2)">⬡ No Trepp loan data matched for this property</div>')+
   (()=>{const rm=window.recMorts?recMorts(p):null;if(!rm||!rm.latest)return '';
@@ -2416,6 +2422,7 @@ function sslLabel(p){
   const m=/^\s*(PAR|\d{4})-([A-Z0-9]{4})-(\d{4})\s*$/.exec(String(p.apn||'').toUpperCase());
   const k=m?(m[1]==='PAR'?`PAR${m[2]}-${m[3]}`:`${m[1]}${/^[A-Z]/.test(m[2])?m[2].replace(/0+$/,''):''}-${m[3]}`):(p._rodKey||((p._rodLots||[])[0]||{}).key||'');
   if(!k)return p.apn||null;
+  if(/^\d{2}-\d{8}$/.test(k))return `Tax account ${k}`;   // Montgomery (SDAT district-account)
   const [sq,lot]=k.split('-');
   return /^PAR/.test(sq)?`Parcel ${sq.slice(3)}, Lot ${lot}`:`Square ${sq}, Lot ${lot}`;
 }
@@ -2425,7 +2432,7 @@ function sslLabel(p){
 function buildRodBlock(p){
   const lots=p._rodLots||[];if(!lots.length)return '';
   const e=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const DOC='https://washington.dc.publicsearch.us/doc/',TRIG=new Set(['APPT','FOR','FORE','FORA','FORM','NOTF','TSTD','ASST']);
+  const DOC='https://washington.dc.publicsearch.us/doc/',TRIG=new Set(['APPT','FOR','FORE','FORA','FORM','NOTF','TSTD','ASST','LISP']);
   const who=a=>(a||[]).slice(0,3).map(e).join('; ')+((a||[]).length>3?` +${a.length-3} more`:'');
   const row=d=>`<tr class="${TRIG.has(d.code)?'rod-trig':''}"><td>${e(fmtDate(d.recorded))}</td><td>${d.id?`<a href="${DOC}${encodeURIComponent(d.id)}" target="_blank" rel="noopener">${e(d.type)}</a>`:e(d.type)}</td><td>${who(d.grantor)}</td><td>${who(d.grantee)}</td></tr>`;
   const table=rows=>`<table class="rod-chain"><thead><tr><th>Recorded</th><th>Document</th><th>From (grantor)</th><th>To (grantee)</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table>`;
@@ -2442,10 +2449,11 @@ function buildRodBlock(p){
     const sm=L.summary&&L.summary.text?`<div class="rod-sum"><div class="rod-sum-h">AI summary from the land records<span>${e(fmtDate(L.summary.written))}</span></div>${st}${e(L.summary.text)}</div>`:'';
     const [sq,lot]=String(L.key||'').split('-');
     const more=(L.chain_total||0)>ch.length?` · ${L.chain_total-ch.length} pre-2000 records at the recorder`:'';
-    return `<div class="rod-block"><div class="yd-head"><span class="yd-badge">Recorder of Deeds</span><span class="yd-sub">${e(sslLabel({_rodKey:L.key}))}${lots.length>1&&L.address?' · '+e(L.address):''}</span></div>${sm}`+
+    return `<div class="rod-block"><div class="yd-head"><span class="yd-badge">${L.state==='MD'?'Land Records':'Recorder of Deeds'}</span><span class="yd-sub">${e(sslLabel({_rodKey:L.key}))}${lots.length>1&&L.address?' · '+e(L.address):''}</span></div>${sm}`+
       `<details class="rod-chain-box"><summary class="rod-ch-h">Chain of title, last deed forward (${recent.length} record${recent.length===1?'':'s'})</summary>${table(recent)}`+
       (older.length?`<details class="rod-older"><summary>Earlier records on this lot (${older.length})</summary>${table(older)}</details>`:'')+'</details>'+
-      `<div class="rod-foot">Document links open the recorder's viewer (recorder sign-in)${more}. Every record on the lot: Advanced Search → Square ${e(sq)}, Lot ${e(lot||'')}.</div></div>`;
+      (L.state==='MD'?`<div class="rod-foot">Maryland Land Records (landrec.msa.maryland.gov, sign-in): open a document by its Book and page, or search the owner's name, Montgomery County. Chain rows list the owner's side; the filings above list every party.</div></div>`
+      :`<div class="rod-foot">Document links open the recorder's viewer (recorder sign-in)${more}. Every record on the lot: Advanced Search → Square ${e(sq)}, Lot ${e(lot||'')}.</div></div>`);
   }).join('');
 }
 function buildSalesforceContacts(p){
